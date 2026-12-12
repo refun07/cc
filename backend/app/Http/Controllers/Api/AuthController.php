@@ -8,6 +8,7 @@ use App\Services\PhoneOtp;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -139,6 +140,49 @@ class AuthController extends Controller
         return response()->json(['user' => $this->user($request->user())]);
     }
 
+    public function uploadProfilePhoto(Request $request)
+    {
+        $request->validate(['file' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:1024', 'dimensions:min_width=32,min_height=32,max_width=2400,max_height=2400']]);
+        abort_unless(function_exists('imagecreatefromstring'), 503, 'Photo processing is unavailable. Please try again later.');
+        $image = @imagecreatefromstring(file_get_contents($request->file('file')->getRealPath()));
+        abort_unless($image, 422, 'This photo is empty or damaged.');
+        $scale = min(1, 768 / max(imagesx($image), imagesy($image)));
+        if ($scale < 1) {
+            $smaller = imagescale($image, max(1, (int) round(imagesx($image) * $scale)), max(1, (int) round(imagesy($image) * $scale)));
+            if ($smaller) { imagedestroy($image);$image = $smaller; }
+        }
+        // Re-encode pixels so EXIF/location metadata and appended file data are not retained.
+        ob_start();imagejpeg($image, null, 90);$contents = ob_get_clean();imagedestroy($image);
+        $path = 'profile-photos/'.$request->user()->id.'/'.Str::uuid().'.jpg';
+        $disk = Storage::disk('local');
+        if (!$disk->put($path, $contents)) {
+            $disk->delete($path);
+            abort(503, 'Could not save this photo. Please try again.');
+        }
+        try {
+            $old = DB::transaction(function () use ($request, $path) {
+                $user = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+                $old = $user->profile_photo_path;
+                $user->profile_photo_path = $path;
+                $user->save();
+                return $old;
+            });
+        } catch (\Throwable $exception) {
+            $disk->delete($path);
+            throw $exception;
+        }
+        if ($old && str_starts_with($old, 'profile-photos/'.$request->user()->id.'/')) $disk->delete($old);
+        $request->user()->refresh();
+        return $this->me($request);
+    }
+
+    public function profilePhoto(Request $request)
+    {
+        $path = $request->user()->profile_photo_path;
+        abort_unless($path && str_starts_with($path, 'profile-photos/'.$request->user()->id.'/') && Storage::disk('local')->exists($path), 404);
+        return Storage::disk('local')->response($path, null, ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
     public function logout(Request $request)
     {
         $request->user()->update(['api_token' => null]);
@@ -225,6 +269,8 @@ class AuthController extends Controller
             'phone' => $user->phone,
             'email' => $user->email,
             'role' => $user->role,
+            'has_profile_photo' => filled($user->profile_photo_path),
+            'profile_photo_version' => $user->profile_photo_path ? hash('sha256', $user->profile_photo_path) : null,
             'nid_saved' => \App\Rules\PlausibleNid::accepts($user->nid_number),
             'area_scope' => $user->role === 'area_admin' ? $user->area_scope : null,
             'coordinator_permissions' => in_array($user->role, ['project_coordinator', 'caretaker']) ? ($user->coordinator_permissions ?? []) : [],

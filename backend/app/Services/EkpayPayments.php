@@ -16,10 +16,13 @@ class EkpayPayments
 
     public function start(Booking $booking, string $option): string
     {
+        if ($option !== 'full') {
+            throw ValidationException::withMessages(['payment_option' => 'Online payment must cover the full outstanding balance.']);
+        }
         abort_unless($this->gateway->configured(), 503, 'Online payment is not configured yet.');
         abort_unless($this->gateway->availableTo($booking->user), 403, 'Sandbox payment is restricted to a test account.');
 
-        $attempt = DB::transaction(function () use ($booking, $option) {
+        $attempt = DB::transaction(function () use ($booking) {
             $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
             if (in_array($booking->status, ['cancelled', 'completed', 'refunded'], true)) {
                 throw ValidationException::withMessages(['booking_no' => 'This booking cannot be paid online.']);
@@ -34,8 +37,7 @@ class EkpayPayments
             }
 
             $due = self::cents($booking->due_amount);
-            $advance = self::cents($booking->advance_amount);
-            $amount = $option === 'advance' ? min($advance, $due) : $due;
+            $amount = $due;
             if ($amount <= 0) {
                 throw ValidationException::withMessages(['booking_no' => 'This booking has no outstanding balance.']);
             }
@@ -95,9 +97,10 @@ class EkpayPayments
         $code = (string) ($result['msg_code'] ?? '');
         if ($code !== '1020') {
             if (in_array($code, ['1021', '1022'], true)) {
-                $attempt->update(['status' => $code === '1022' ? 'cancelled' : 'failed']);
+                PaymentAttempt::whereKey($attempt->id)->where('status', '!=', 'paid')
+                    ->update(['status' => $code === '1022' ? 'cancelled' : 'failed']);
             }
-            return $attempt->status;
+            return $attempt->fresh()->status;
         }
 
         $info = $result['trnx_info'] ?? [];
@@ -146,7 +149,8 @@ class EkpayPayments
                 'paid_amount' => number_format($paid / 100, 2, '.', ''),
                 'due_amount' => number_format(($total - $paid) / 100, 2, '.', ''),
                 'payment_option' => $paid < $total ? 'advance' : 'full',
-                'status' => $booking->status === 'cancelled' ? 'cancelled' : 'confirmed',
+                'status' => in_array($booking->status, ['cancelled', 'completed', 'refunded'], true)
+                    ? $booking->status : ($paid === $total ? 'confirmed' : 'payment_pending'),
             ]);
         });
 

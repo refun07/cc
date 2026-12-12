@@ -27,14 +27,18 @@ class InventoryController extends Controller
 
     public function overview(Request $request)
     {
+        $request->validate(['format' => ['nullable', 'in:print']]);
+        $print = $request->query('format') === 'print';
         $ids = $this->centreIds($request);
-        InventoryLot::whereIn('centre_id', $ids)->where('status', 'active')->whereNotNull('expires_at')->whereDate('expires_at', '<', now()->toDateString())->update(['status' => 'expired']);
+        if (! $print) {
+            InventoryLot::whereIn('centre_id', $ids)->where('status', 'active')->whereNotNull('expires_at')->whereDate('expires_at', '<', now()->toDateString())->update(['status' => 'expired']);
+        }
         $items = InventoryItem::whereIn('centre_id', $ids)->latest()->get();
         $lots = InventoryLot::whereIn('centre_id', $ids)->with('item:id,name,sku,unit', 'supplier:id,name')->latest()->get();
         $orders = PurchaseOrder::whereIn('centre_id', $ids)->with('supplier:id,name', 'items.item:id,name,sku,unit')->latest()->get();
-        $returns = PurchaseReturn::whereIn('centre_id', $ids)->with('supplier:id,name', 'purchaseOrder:id,po_no', 'items.item:id,name,sku,unit')->latest()->limit(100)->get();
-        $damages = InventoryDamageReport::whereIn('centre_id', $ids)->with('item:id,name,sku,unit', 'lot:id,lot_no')->latest()->limit(100)->get();
-        $stockCounts = InventoryStockCount::whereIn('centre_id', $ids)->with('lines.item:id,name,sku,unit', 'lines.lot:id,lot_no')->latest()->limit(50)->get();
+        $returns = PurchaseReturn::whereIn('centre_id', $ids)->with('supplier:id,name', 'purchaseOrder:id,po_no', 'items.item:id,name,sku,unit')->latest()->when(! $print, fn ($q) => $q->limit(100))->get();
+        $damages = InventoryDamageReport::whereIn('centre_id', $ids)->with('item:id,name,sku,unit', 'lot:id,lot_no')->latest()->when(! $print, fn ($q) => $q->limit(100))->get();
+        $stockCounts = InventoryStockCount::whereIn('centre_id', $ids)->with('lines.item:id,name,sku,unit', 'lines.lot:id,lot_no')->latest()->when(! $print, fn ($q) => $q->limit(50))->get();
         $suppliers = InventorySupplier::whereIn('centre_id', $ids)->withCount('purchaseOrders')->latest()->get();
 
         return response()->json([

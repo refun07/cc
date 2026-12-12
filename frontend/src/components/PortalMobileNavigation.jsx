@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { NavLink, useLocation } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { useT } from "../store/langStore";
+import LanguageSwitcher from "./LanguageSwitcher";
 
 const TONES = {
   emerald: { header: "bg-emerald-950", active: "bg-brand-600", text: "text-emerald-100" },
@@ -71,6 +72,7 @@ export default function PortalMobileNavigation({ items, title, tone = "slate" })
             <X className="h-5 w-5" />
           </button>
         </div>
+        <div className="flex justify-end border-b border-white/10 px-3 py-1"><LanguageSwitcher tone="light" /></div>
         <nav aria-label={lang === "bn" ? "প্যানেল বিভাগ" : "Panel sections"} className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
           {items.map(([to, label, Icon, end]) => <NavLink key={to} to={to} end={end} onClick={() => setOpen(false)}
             className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${isActive ? `${colors.active} text-white` : "hover:bg-white/10"}`}>

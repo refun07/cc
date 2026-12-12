@@ -80,8 +80,9 @@ class FlexibleBookingTest extends TestCase
             'notes' => 'Use the service entrance for setup.',
             'mark_paid' => true,
             'payment_option' => 'advance',
-            'payment_method' => 'Cash',
+            'payment_method' => 'Bank Transfer',
             'custom_payment_amount' => 25000,
+            'external_reference' => 'QA-FLEX-BANK-1',
         ]);
 
         $response->assertCreated()
@@ -90,7 +91,7 @@ class FlexibleBookingTest extends TestCase
             ->assertJsonPath('data.notes', 'Use the service entrance for setup.')
             ->assertJsonPath('data.paid_amount', 25000)
             ->assertJsonPath('data.payment_option', 'advance')
-            ->assertJsonPath('data.status', 'confirmed')
+            ->assertJsonPath('data.status', 'payment_pending')
             ->assertJsonPath('data.date_count', 2)
             ->assertJsonCount(2, 'data.booking_dates')
             ->assertJsonCount(2, 'data.food_items');
@@ -109,7 +110,7 @@ class FlexibleBookingTest extends TestCase
         $this->assertDatabaseHas('payments', [
             'booking_id' => $bookingId,
             'amount' => 25000,
-            'payment_method' => 'Cash',
+            'payment_method' => 'Bank Transfer',
         ]);
     }
 
@@ -297,8 +298,9 @@ class FlexibleBookingTest extends TestCase
             'guest_count' => 40,
             'mark_paid' => true,
             'payment_option' => 'advance',
-            'payment_method' => 'Cash',
+            'payment_method' => 'Bank Transfer',
             'custom_payment_amount' => 999999,
+            'external_reference' => 'QA-FLEX-BANK-OVERPAY',
         ])->assertUnprocessable()->assertJsonValidationErrors('custom_payment_amount');
 
         $this->assertDatabaseCount('bookings', 0);

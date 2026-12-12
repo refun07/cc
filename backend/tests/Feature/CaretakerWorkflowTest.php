@@ -39,9 +39,11 @@ class CaretakerWorkflowTest extends TestCase
         $this->withToken($caretaker->api_token)->postJson('/api/caretaker/bookings/FUTURE-1/report', [
             'outcome' => 'completed',
         ])->assertUnprocessable();
+        $this->getJson('/api/homepage')->assertOk()->assertJsonPath('data.stats.1.value', 0);
         $this->withToken($caretaker->api_token)->postJson('/api/caretaker/bookings/CARE-1/report', [
             'outcome' => 'completed', 'notes' => 'Event finished at 10 pm.',
         ])->assertCreated()->assertJsonPath('data.outcome', 'completed');
+        $this->getJson('/api/homepage')->assertOk()->assertJsonPath('data.stats.1.value', 1);
         $this->assertDatabaseHas('bookings', ['id' => $booking->id, 'status' => 'completed']);
         $this->assertDatabaseHas('booking_completion_reports', [
             'booking_id' => $booking->id, 'caretaker_id' => $caretaker->id,
@@ -49,6 +51,7 @@ class CaretakerWorkflowTest extends TestCase
         $this->withToken($caretaker->api_token)->postJson('/api/caretaker/bookings/CARE-1/report', [
             'outcome' => 'completed',
         ])->assertUnprocessable();
+        $this->getJson('/api/homepage')->assertOk()->assertJsonPath('data.stats.1.value', 1);
         $this->withToken($area->api_token)->getJson('/api/event-reports')
             ->assertOk()->assertJsonPath('data.rows.0.report.outcome', 'completed')
             ->assertDontSee('OTHER-1');

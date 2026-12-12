@@ -71,7 +71,7 @@ export default function OwnerLayout() {
             <LanguageSwitcher />
             <NotificationBell dark={false} />
             <div className="hidden text-right sm:block">
-              <div className="text-sm font-semibold text-slate-900">{user.name}</div>
+              <div data-no-translate className="text-sm font-semibold text-slate-900">{user.name}</div>
               <div className="text-[11px] text-slate-400">{user.phone}</div>
             </div>
             <span className="hidden h-9 w-9 place-items-center rounded-full bg-emerald-600 text-sm font-bold text-white sm:grid">{user.name[0]?.toUpperCase()}</span>

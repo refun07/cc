@@ -4,6 +4,7 @@ import { ownerAvailability, ownerToggleBlock, ownerBookings, ownerFloors } from 
 import { taka, sessionLabel } from "../../lib/format";
 import { PageHead, Card, Badge, Loading } from "../admin/ui";
 import { toast } from "../../store/toastStore";
+import { useT } from "../../store/langStore";
 
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SESSIONS = [
@@ -18,6 +19,8 @@ const startOfWeek = (d) => { const x = new Date(d); x.setDate(x.getDate() - x.ge
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 
 export default function OwnerAvailability() {
+  const { lang } = useT();
+  const locale = lang === "bn" ? "bn-BD" : "en-US";
   const [view, setView] = useState("month"); // month | week | custom
   const [cursor, setCursor] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [weekAnchor, setWeekAnchor] = useState(() => startOfWeek(new Date()));
@@ -188,8 +191,8 @@ export default function OwnerAvailability() {
       <Card>
         <div className="flex flex-col gap-3 border-b border-slate-100 px-6 py-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="font-display text-xl font-bold text-slate-900">
-            {view === "month" && cursor.toLocaleString("en-US", { month: "long", year: "numeric" })}
-            {view === "week" && `${rangeStart.toLocaleDateString("en-US", { day: "numeric", month: "short" })} – ${rangeEnd.toLocaleDateString("en-US", { day: "numeric", month: "short", year: "numeric" })}`}
+            {view === "month" && cursor.toLocaleString(locale, { month: "long", year: "numeric" })}
+            {view === "week" && `${rangeStart.toLocaleDateString(locale, { day: "numeric", month: "short" })} – ${rangeEnd.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" })}`}
             {view === "custom" && "Custom range"}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -297,7 +300,7 @@ export default function OwnerAvailability() {
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <div>
-                <h2 className="font-display text-lg font-bold text-slate-900">{new Date(selected).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" })}</h2>
+                <h2 className="font-display text-lg font-bold text-slate-900">{new Date(selected).toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}</h2>
                 <p className="text-xs text-slate-500">Manage session availability</p>
               </div>
               <button onClick={() => setSelected(null)} className="grid h-9 w-9 place-items-center rounded-full text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button>

@@ -55,6 +55,7 @@ class WastePartnerController extends Controller
 
     public function pickups(Request $request)
     {
+        $request->validate(['format' => ['nullable', 'in:print']]);
         $scope = $request->query('scope', 'active');
         $partnerId = $request->user()->id;
 
@@ -75,7 +76,8 @@ class WastePartnerController extends Controller
                 ->whereIn('status', ['pickup_assigned', 'collected']);
         }
 
-        return response()->json(['data' => $this->serialize($query->latest()->limit(100)->get())]);
+        return response()->json(['data' => $this->serialize($query->latest()
+            ->when($request->query('format') !== 'print', fn ($q) => $q->limit(100))->get())]);
     }
 
     public function claim(Request $request, WasteStream $waste)

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\PaymentMethod;
 use Illuminate\Database\Eloquent\Model;
 
 class SettlementItem extends Model
@@ -16,11 +17,11 @@ class SettlementItem extends Model
     public function scopeCentreCash($query)
     {
         return $query->where(function ($q) {
-            $q->whereHas('receipt', fn ($r) => $r->whereRaw("LOWER(TRIM(payment_method)) = 'cash'"))
+            $q->whereHas('receipt', fn ($r) => $r->where(fn ($collected) => $collected->whereRaw(PaymentMethod::normalizedSql()." = 'cash'")->orWhere('funds_held_by', 'centre')))
                 ->orWhere(function ($legacy) {
                     $legacy->whereNull('payment_receipt_id')->whereHas('booking', function ($booking) {
-                        $booking->whereHas('payment', fn ($p) => $p->whereRaw("LOWER(TRIM(payment_method)) = 'cash'"))
-                            ->orWhereIn('id', PaymentReceipt::whereRaw("LOWER(TRIM(payment_method)) = 'cash'")->select('booking_id'));
+                        $booking->whereHas('payment', fn ($p) => $p->whereRaw(PaymentMethod::normalizedSql()." = 'cash'"))
+                            ->orWhereIn('id', PaymentReceipt::where(fn ($r) => $r->whereRaw(PaymentMethod::normalizedSql()." = 'cash'")->orWhere('funds_held_by', 'centre'))->select('booking_id'));
                     });
                 });
         });

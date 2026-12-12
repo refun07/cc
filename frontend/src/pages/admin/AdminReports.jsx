@@ -3,7 +3,10 @@ import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
 import { Wallet, Percent, Receipt, RotateCcw, CalendarCheck, TrendingUp, Download, Search, MapPin, SlidersHorizontal } from "lucide-react";
-import { adminReports, adminExport, adminCentres } from "../../services/api";
+import { adminReports, adminExport, adminPrintExport, adminCentres } from "../../services/api";
+import ReportExportButton from "../../components/ReportExportButton";
+import { adminSummaryReport, LEGACY_NOTE } from "../../lib/reportDefinitions";
+import { reportFilters } from "../../lib/reportPrint";
 import { taka } from "../../lib/format";
 import { CENTRE_TYPES } from "../../lib/centreTypes";
 import { PageHead, StatCard, Card, Loading } from "./ui";
@@ -74,10 +77,22 @@ export default function AdminReports() {
     finally { setBusy(""); }
   };
 
+  const printDetails = async (type) => {
+    if (!validDates()) throw new Error("From date must be on or before To date.");
+    const params = queryParams(filters, type);
+    const result = await adminPrintExport(type, params);
+    return { title: type === "bookings" ? "Bookings" : "Payments", meta: reportFilters(params),
+      notes: type === "payments" && result.rows.some((row) => row.at(-1) === "legacy_aggregate") ? [LEGACY_NOTE] : [],
+      sections: [{ title: "Records", headers: result.headers, rows: result.rows }] };
+  };
+
   return (
     <div>
       <PageHead title="DSCC reports" subtitle="GMV, commission, VAT and growth analytics.">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <ReportExportButton label="Summary A4 / PDF" disabled={loading || !d || !!error} getReport={() => adminSummaryReport(d, queryParams(applied))} />
+          <ReportExportButton label="Bookings A4 / PDF" getReport={() => printDetails("bookings")} />
+          <ReportExportButton label="Payments A4 / PDF" getReport={() => printDetails("payments")} />
           <button onClick={() => exportCsv("bookings")} disabled={Boolean(busy)} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
             <Download className="h-4 w-4" /> Bookings CSV
           </button>

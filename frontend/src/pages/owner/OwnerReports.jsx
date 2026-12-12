@@ -4,6 +4,8 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { ownerReports } from "../../services/api";
 import { taka } from "../../lib/format";
 import { PageHead, StatCard, Card, Loading } from "../admin/ui";
+import ReportExportButton from "../../components/ReportExportButton";
+import { ownerSummaryReport } from "../../lib/reportDefinitions";
 
 export default function OwnerReports() {
   const [r, setR] = useState(null);
@@ -14,7 +16,9 @@ export default function OwnerReports() {
 
   return (
     <div>
-      <PageHead title="Reports" subtitle="Financial, staffing, inventory and zero-waste summary for your centre." />
+      <PageHead title="Reports" subtitle="Financial, staffing, inventory and zero-waste summary for your centre.">
+        <ReportExportButton getReport={() => ownerSummaryReport(r)} />
+      </PageHead>
 
       {r.monthly?.length > 0 && (
         <Card title="Revenue vs expense" action={<span className="text-xs text-slate-400">Last 6 months</span>}>

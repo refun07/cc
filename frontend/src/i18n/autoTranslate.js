@@ -1,13 +1,15 @@
-import { PHRASES_BN } from "./phrases";
-import { translateBangla } from "./translateBangla";
+import { PHRASES_BN } from "./phrases.js";
+import { translateBangla } from "./translateBangla.js";
 
 const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "TEXTAREA"]);
 const ATTRIBUTES = ["placeholder", "aria-label", "title", "alt"];
+const PROTECTED = '[data-no-translate], [translate="no"], [contenteditable]:not([contenteditable="false"])';
 const textState = new WeakMap();
 const attributeState = new WeakMap();
 let observer = null;
 
 function translateText(node) {
+  if (node.parentElement?.isContentEditable || node.parentElement?.closest(`${PROTECTED}, textarea, script, style, code, pre`)) return;
   const current = node.nodeValue;
   if (!current?.trim()) return;
   const previous = textState.get(node);
@@ -29,6 +31,7 @@ function restoreText(node) {
 }
 
 function translateAttribute(el, name) {
+  if (el.isContentEditable || el.closest(PROTECTED)) return;
   const current = el.getAttribute(name);
   if (!current) return;
   const state = attributeState.get(el) || {};
@@ -55,7 +58,7 @@ function restoreAttribute(el, name) {
 
 function walk(root, onText, onAttribute) {
   const visit = (el) => {
-    if (el.isContentEditable || el.closest?.("[data-no-translate]")) return;
+    if (el.isContentEditable || el.closest?.(PROTECTED)) return;
     for (const name of ATTRIBUTES) {
       if (el.hasAttribute(name)) onAttribute(el, name);
     }

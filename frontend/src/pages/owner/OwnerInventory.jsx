@@ -18,6 +18,7 @@ import { taka } from "../../lib/format";
 import { Badge, Card, Loading, PageHead, StatCard, Table } from "../admin/ui";
 import { toast } from "../../store/toastStore";
 import { askConfirm } from "../../store/confirmStore";
+import ReportExportButton from "../../components/ReportExportButton";
 
 const TABS = [
   ["products", "Products", Boxes], ["suppliers", "Suppliers", Building2],
@@ -319,7 +320,7 @@ function ExportModal({ open, data, onClose }) {
   const today = new Date().toISOString().slice(0, 10);
   const [sel, setSel] = useState({});           // report key -> Set of enabled column keys
   const [expanded, setExpanded] = useState(null);
-  const [format, setFormat] = useState("combined"); // combined | separate
+  const [format, setFormat] = useState("pdf"); // pdf | combined | separate
   const [productStatus, setProductStatus] = useState("all"); // all | active | inactive
   const [lowOnly, setLowOnly] = useState(false);
 
@@ -327,7 +328,7 @@ function ExportModal({ open, data, onClose }) {
     if (!open) return;
     // Default: all reports selected, all columns enabled.
     const init = {}; EXPORT_REPORTS.forEach((r) => { init[r.key] = new Set(r.columns.map((c) => c.key)); });
-    setSel(init); setExpanded(null); setFormat("combined"); setProductStatus("all"); setLowOnly(false);
+    setSel(init); setExpanded(null); setFormat("pdf"); setProductStatus("all"); setLowOnly(false);
   }, [open]);
   if (!open) return null;
 
@@ -338,8 +339,8 @@ function ExportModal({ open, data, onClose }) {
     return { ...s, [key]: set };
   });
 
-  const rowsFor = (report) => {
-    let rows = report.rows(data || {});
+  const rowsFor = (report, source = data) => {
+    let rows = report.rows(source || {});
     if (report.key === "products") {
       if (productStatus !== "all") rows = rows.filter((r) => (r.status || "active") === productStatus);
       if (lowOnly) rows = rows.filter((r) => Number(r.current_stock) <= Number(r.minimum_stock));
@@ -369,7 +370,6 @@ function ExportModal({ open, data, onClose }) {
 
   return <Modal title="Export inventory reports" onClose={onClose} wide>
     <div className="space-y-4">
-      <p className="text-sm text-slate-500">Choose which reports to include, pick the exact columns, apply filters, and export to CSV (opens in Excel / Google Sheets).</p>
 
       <div className="grid gap-2 sm:grid-cols-2">
         {EXPORT_REPORTS.map((report) => {
@@ -403,6 +403,7 @@ function ExportModal({ open, data, onClose }) {
         <div>
           <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Output format</div>
           <div className="mt-2 space-y-1.5">
+            <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700"><input type="radio" name="fmt" checked={format === "pdf"} onChange={() => setFormat("pdf")} className="h-4 w-4 accent-brand-600" />A4 / PDF</label>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700"><input type="radio" name="fmt" checked={format === "combined"} onChange={() => setFormat("combined")} className="h-4 w-4 accent-brand-600" />Single combined CSV (sectioned)</label>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700"><input type="radio" name="fmt" checked={format === "separate"} onChange={() => setFormat("separate")} className="h-4 w-4 accent-brand-600" />Separate CSV file per report</label>
           </div>
@@ -413,7 +414,13 @@ function ExportModal({ open, data, onClose }) {
         <div className="text-sm text-slate-500"><span className="font-semibold text-slate-800">{chosen.length}</span> report{chosen.length === 1 ? "" : "s"} · <span className="font-semibold text-slate-800">{totalRows}</span> row{totalRows === 1 ? "" : "s"}</div>
         <div className="flex gap-2">
           <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-600">Cancel</button>
-          <button type="button" onClick={run} disabled={!chosen.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"><FileSpreadsheet className="h-4 w-4" />Export CSV</button>
+          {format === "pdf" ? <ReportExportButton disabled={!chosen.length} getReport={async () => {
+            const complete = await ownerInventorySystem({ format: "print" });
+            return { title: "Inventory and procurement", meta: [["Product status", productStatus], ["Low stock only", lowOnly ? "Yes" : "No"]], sections: chosen.map((report) => {
+              const columns = report.columns.filter((column) => sel[report.key].has(column.key));
+              return { title: report.label, headers: columns.map((column) => column.label), rows: rowsFor(report, complete).map((row) => columns.map((column) => column.get(row))) };
+            }) };
+          }} /> : <button type="button" onClick={run} disabled={!chosen.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"><FileSpreadsheet className="h-4 w-4" />Export CSV</button>}
         </div>
       </div>
     </div>

@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { Users, Wallet, RefreshCw, BadgeDollarSign, KeyRound, X, IdCard, ImagePlus, FileText, Trash2, Plus, LogIn, Settings2, Save, ScanLine, Sparkles, CheckCircle2, Clock, Plane, XCircle, Loader2 } from "lucide-react";
 import CrudPanel from "./CrudPanel";
 import { Badge, Card, Table, Loading, StatCard, PageHead } from "../admin/ui";
+import ReportExportButton from "../../components/ReportExportButton";
+import { attendanceReport } from "../../lib/reportDefinitions";
 import { taka } from "../../lib/format";
 import {
   ownerMarkAttendance, ownerPayroll, ownerGeneratePayroll, ownerUpdatePayroll,
@@ -568,6 +570,7 @@ function AttendanceReportTab() {
           <button onClick={exportCsv} disabled={!data} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
             <FileText className="h-4 w-4" /> Export CSV
           </button>
+          <ReportExportButton disabled={!data || data.date !== date} getReport={() => attendanceReport(data)} />
         </div>
       </PageHead>
 

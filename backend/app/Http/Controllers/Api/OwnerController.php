@@ -126,7 +126,7 @@ class OwnerController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
             'payment_option' => ['nullable', 'in:full,advance'],
             'mark_paid' => ['nullable', 'boolean'],
-            'payment_method' => ['nullable', 'in:Cash,Bank Transfer'],
+            'payment_method' => ['nullable', 'in:Cash,Bank Transfer,bKash'],
             'custom_payment_amount' => ['nullable', 'numeric', 'gt:0'],
             'booking_dates' => ['nullable', 'array', 'min:1', 'max:30'],
             'booking_dates.*.date' => ['required', 'date', 'after_or_equal:today', 'distinct'],
@@ -136,6 +136,8 @@ class OwnerController extends Controller
         $centre = $this->primaryCentre($request);
         abort_unless($centre, 400, 'No centre assigned to your account.');
 
+        abort_if($request->boolean('mark_paid') && ($data['payment_method'] ?? 'Cash') === 'Cash', 403,
+            'Only authorized operational staff can record cash payments.');
         $booking = DB::transaction(function () use ($centre, $data, $request) {
             $booking = $this->bookings->create($centre, $data);
             $booking->update(['status' => 'payment_pending']);
@@ -145,7 +147,8 @@ class OwnerController extends Controller
                     $booking,
                     $data['payment_method'] ?? 'Cash',
                     $data['payment_option'] ?? 'full',
-                    isset($data['custom_payment_amount']) ? (float) $data['custom_payment_amount'] : null
+                    isset($data['custom_payment_amount']) ? (float) $data['custom_payment_amount'] : null,
+                    null, \App\Support\OfflinePaymentTrace::fromRequest($request, $data['payment_method'] ?? 'Cash')
                 );
             }
 
@@ -324,6 +327,7 @@ class OwnerController extends Controller
             'address' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:1000'],
             'status' => ['required', 'in:active,inactive'],
+            ...\App\Support\BillBreakdown::rules('estimate_items'),
         ]);
     }
 
@@ -440,7 +444,7 @@ class OwnerController extends Controller
         $request->validate(['file' => ['required', 'image', 'max:5120']]);
         $centre = $this->primaryCentre($request);
         abort_unless($centre, 404, 'No centre.');
-        $url = Storage::url($request->file('file')->store('centres', 'public'));
+        $url = $this->storeVenuePhoto($request);
         $centre->update(['cover_image' => $url]);
 
         return response()->json(['url' => $url]);
@@ -452,7 +456,7 @@ class OwnerController extends Controller
         $request->validate(['file' => ['required', 'image', 'max:5120']]);
         $centre = $this->primaryCentre($request);
         abort_unless($centre, 404, 'No centre.');
-        $url = Storage::url($request->file('file')->store('centres', 'public'));
+        $url = $this->storeVenuePhoto($request);
         $image = $centre->images()->create(['image_path' => $url, 'type' => 'gallery', 'sort_order' => $centre->images()->count()]);
 
         return response()->json(['data' => $image], 201);
@@ -465,6 +469,14 @@ class OwnerController extends Controller
         $image->delete();
 
         return response()->json(['message' => 'Image removed.']);
+    }
+
+    private function storeVenuePhoto(Request $request): string
+    {
+        $path = $request->file('file')->store('centres', 'public');
+        abort_unless($path && Storage::disk('public')->exists($path), 503, 'Could not store this photo. Please try again.');
+
+        return '/storage/'.$path;
     }
 
     /** Internal note on a booking (owner side). */
@@ -491,9 +503,13 @@ class OwnerController extends Controller
             'capacity' => ['sometimes', 'integer', 'min:0'],
             'base_price' => ['sometimes', 'numeric', 'min:0'],
             'half_day_price' => ['sometimes', 'numeric', 'min:0'],
+            'morning_price' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
+            'evening_price' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
             'full_day_price' => ['sometimes', 'numeric', 'min:0'],
             'virtual_tour_url' => ['nullable', 'url:http,https', 'max:255'],
             'booking_prefix' => ['sometimes', 'nullable', 'string', 'regex:/^[A-Za-z0-9]{2,12}$/'],
+            ...\App\Support\SpecialDayPrices::rules(),
+            ...\App\Support\BillBreakdown::rules(),
         ], [
             'booking_prefix.regex' => 'Prefix must be 2–12 letters or numbers, no spaces.',
         ]);
@@ -507,6 +523,10 @@ class OwnerController extends Controller
             $data['description'] = HtmlSanitizer::clean($data['description']);
         }
 
+        $candidate = clone $centre;
+        $candidate->fill($data);
+        \App\Support\BillBreakdown::assertFits($candidate);
+        foreach ($centre->floors as $floor) \App\Support\BillBreakdown::assertFits($candidate, $floor);
         $centre->update($data);
 
         return response()->json(['data' => $centre, 'message' => 'Profile updated.']);
@@ -568,14 +588,20 @@ class OwnerController extends Controller
     public function storeFloor(Request $request)
     {
         $centre = $this->primaryCentre($request);
-        $floor = $centre->floors()->create($this->validateFloor($request));
+        $data = $this->validateFloor($request);
+        \App\Support\BillBreakdown::assertFits($centre, new CentreFloor($data));
+        $floor = $centre->floors()->create($data);
         return response()->json(['data' => $floor], 201);
     }
 
     public function updateFloor(Request $request, CentreFloor $floor)
     {
         $this->ownOrFail($request, $floor);
-        $floor->update($this->validateFloor($request));
+        $data = $this->validateFloor($request);
+        $candidate = clone $floor;
+        $candidate->fill($data);
+        \App\Support\BillBreakdown::assertFits($floor->centre, $candidate);
+        $floor->update($data);
         return response()->json(['data' => $floor]);
     }
 
@@ -594,9 +620,13 @@ class OwnerController extends Controller
             'description' => ['nullable', 'string', 'max:255'],
             'capacity' => ['nullable', 'integer', 'min:0'],
             'half_day_price' => ['nullable', 'numeric', 'min:0'],
+            'morning_price' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
+            'evening_price' => ['nullable', 'numeric', 'min:0', 'max:9999999999.99'],
             'full_day_price' => ['nullable', 'numeric', 'min:0'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
             'status' => ['nullable', 'in:active,inactive'],
+            ...\App\Support\SpecialDayPrices::rules(),
+            ...\App\Support\BillBreakdown::rules(),
         ]);
     }
 
@@ -1330,8 +1360,30 @@ class OwnerController extends Controller
     }
 
     // ================= Accounting (P&L + ledger) =================
+    public function settlementOptions(Request $request, \App\Services\SettlementService $service)
+    {
+        return response()->json(['data' => $this->centres($request)->orderBy('name')->get()
+            ->map(fn ($centre) => [
+                'id' => $centre->id,
+                'name' => $centre->name,
+                'available' => $service->preview($centre),
+                'awaiting_approval' => (float) Settlement::withoutCentreCash()->where('centre_id', $centre->id)
+                    ->where('status', 'pending')->sum('net_amount'),
+            ])]);
+    }
+
+    public function requestSettlement(Request $request, \App\Services\SettlementService $service)
+    {
+        $data = $request->validate(['centre_id' => ['required', 'integer']]);
+        $centreId = $this->ownCentreId($request, $data['centre_id']);
+        $settlement = $service->request(CommunityCentre::findOrFail($centreId), $request->user());
+
+        return response()->json(['data' => $settlement, 'message' => 'Settlement requested. Admin has been notified.'], 201);
+    }
+
     public function accounting(Request $request)
     {
+        $request->validate(['format' => ['nullable', 'in:print']]);
         $ids = $this->centres($request)->pluck('id');
         $income = \App\Services\PaymentReceipts::reportQuery()->whereIn('payments.status', ['paid', 'refunded'])
             ->whereHas('booking', fn ($q) => $q->whereIn('centre_id', $ids))->with('booking.payment')->get();
@@ -1386,9 +1438,10 @@ class OwnerController extends Controller
         }
 
         $settlements = Settlement::withCashFlag()->whereIn('centre_id', $ids)
+            ->with('centre:id,name')
             ->withCount('items')
             ->latest()
-            ->limit(24)
+            ->when($request->query('format') !== 'print', fn ($q) => $q->limit(24))
             ->get();
 
         return response()->json([

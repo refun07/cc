@@ -83,4 +83,28 @@ class CentreCashSettlementTest extends TestCase
             $this->withToken($admin->api_token)->patchJson('/api/admin/settlements/'.$settlement->id, ['status' => 'approved'])->assertUnprocessable();
         }
     }
+
+    public function test_imported_cash_with_tab_or_newline_padding_never_becomes_a_payout(): void
+    {
+        foreach (["\tCash\n", " \rCASH\t "] as $method) {
+            [$admin, $owner, $centre, $booking] = $this->fixture();
+            app(BookingService::class)->applyPayment($booking, 'Cash', 'full');
+            $receipt = PaymentReceipt::where('booking_id', $booking->id)->firstOrFail();
+            $receipt->update(['payment_method' => $method]);
+            $booking->payment->update(['payment_method' => $method]);
+            $this->withToken($owner->api_token)->getJson('/api/owner/settlements')->assertOk()
+                ->assertJsonPath('data.0.available.net_amount', 0);
+            $this->withToken($owner->api_token)->postJson('/api/owner/settlements', ['centre_id' => $centre->id])->assertUnprocessable();
+            $cash = \App\Services\PaymentReceipts::centreCashSummary([$centre->id]);
+            $this->assertEquals(1000, $cash['net_collected']);
+
+            foreach ([true, false] as $linked) {
+                $settlement = Settlement::create(['settlement_no' => Str::random(12), 'centre_id' => $centre->id, 'period_start' => today(), 'period_end' => today(), 'status' => 'approved', 'gross_amount' => 1000, 'net_amount' => 880]);
+                $settlement->items()->create(['booking_id' => $booking->id, 'payment_receipt_id' => $linked ? $receipt->id : null, 'gross_amount' => 1000, 'commission_amount' => 50, 'tax_amount' => 70, 'net_amount' => 880]);
+                $before = $settlement->fresh()->getRawOriginal();
+                $this->withToken($admin->api_token)->patchJson('/api/admin/settlements/'.$settlement->id, ['status' => 'paid', 'payment_reference' => 'MUST-BLOCK-CASH'])->assertUnprocessable();
+                $this->assertSame($before, $settlement->fresh()->getRawOriginal());
+            }
+        }
+    }
 }

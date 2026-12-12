@@ -38,8 +38,12 @@ Route::middleware('auth.token')->group(function () {
     Route::post('/auth/logout', [AuthController::class, 'logout']);
     Route::patch('/auth/profile', [AuthController::class, 'updateProfile']);
     Route::post('/auth/profile/phone/otp', [AuthController::class, 'requestProfilePhoneOtp'])->middleware('throttle:10,1');
+    Route::post('/auth/profile/photo', [AuthController::class, 'uploadProfilePhoto'])->middleware('throttle:10,1');
+    Route::get('/auth/profile/photo', [AuthController::class, 'profilePhoto']);
     Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
     Route::get('/customer/bookings', [BookingController::class, 'myBookings']);
+    Route::get('/customer/refund-applications', [\App\Http\Controllers\Api\RefundApplicationController::class, 'index']);
+    Route::post('/customer/bookings/{bookingNo}/refund-application', [\App\Http\Controllers\Api\RefundApplicationController::class, 'store'])->middleware('throttle:10,1');
     Route::post('/software-feedback', [FeedbackController::class, 'storeSoftwareFeedback'])->middleware('throttle:5,60');
     Route::get('/bookings/{bookingNo}/software-feedback', [FeedbackController::class, 'bookingSoftwareFeedback']);
 
@@ -50,10 +54,14 @@ Route::middleware('auth.token')->group(function () {
 });
 
 // ---- Public APIs (Customer MVP slice) ----
-Route::get('/homepage', fn () => response()->json(['data' => \App\Support\HomepageContent::get()]));
+Route::get('/homepage', fn () => response()->json(['data' => array_replace(
+    \App\Support\HomepageContent::get(),
+    ['stats' => \App\Support\HomepageStats::get()],
+)])->header('Cache-Control', 'no-store, private'));
 Route::get('/guides', [GuideController::class, 'index']);
 Route::get('/guides/{slug}', [GuideController::class, 'show']);
 Route::get('/centres', [PublicCentreController::class, 'index']);
+Route::get('/centre-areas', [PublicCentreController::class, 'areas']);
 Route::get('/centres/{centre}', [PublicCentreController::class, 'show']);
 Route::get('/centres/{centre}/reviews', [FeedbackController::class, 'centreReviews']);
 Route::get('/centres/{centre}/availability', [PublicCentreController::class, 'availability']);
@@ -66,6 +74,8 @@ Route::post('/bookings/quote', [BookingController::class, 'quote']);
 Route::middleware('auth.token')->group(function () {
     Route::post('/bookings', [BookingController::class, 'store']);
     Route::get('/bookings/{bookingNo}', [BookingController::class, 'show']);
+    Route::get('/bookings/{bookingNo}/payment-history', [PaymentController::class, 'history']);
+    Route::get('/payments/receipts/{receipt}/proof', [PaymentController::class, 'proof']);
     Route::post('/centres/{centre}/reviews', [FeedbackController::class, 'storeCentreReview'])->middleware('throttle:5,60');
     Route::post('/bookings/{bookingNo}/cancel', [BookingController::class, 'cancel']);
     Route::patch('/bookings/{bookingNo}/details', [BookingController::class, 'updateDetails']);
@@ -187,6 +197,8 @@ Route::middleware(['auth.token', 'role:owner'])->prefix('owner')->group(function
 
     // Accounting
     Route::get('/accounting', [OwnerController::class, 'accounting']);
+    Route::get('/settlements', [OwnerController::class, 'settlementOptions']);
+    Route::post('/settlements', [OwnerController::class, 'requestSettlement']);
     Route::post('/ledger', [OwnerController::class, 'storeLedgerEntry']);
     Route::post('/ledger/bulk', [OwnerController::class, 'storeLedgerEntries']);
     Route::post('/ledger/scan', [OwnerController::class, 'scanLedger']);
@@ -212,7 +224,11 @@ Route::middleware(['auth.token', 'role:staff'])->prefix('staff')->group(function
 // ---- Admin panel (token + admin role) ----
 Route::middleware(['auth.token', 'role:area_admin'])->prefix('area')->group(function () {
     Route::get('/overview', [AreaAdminController::class, 'overview']);
+    Route::post('/bookings', [CoordinatorController::class, 'storeBooking']);
 });
+
+Route::middleware(['auth.token', 'role:admin,area_admin,caretaker'])->post('/operations/payments/cash', [PaymentController::class, 'recordCash']);
+Route::middleware(['auth.token', 'role:admin,area_admin,caretaker'])->post('/operations/payments/offline', [PaymentController::class, 'recordOperationalOffline']);
 
 Route::middleware(['auth.token', 'role:caretaker'])->prefix('caretaker')->group(function () {
     Route::get('/overview', [CaretakerController::class, 'overview']);
@@ -265,6 +281,7 @@ Route::middleware(['auth.token', 'role:admin'])->prefix('admin')->group(function
     Route::patch('/homepage', [AdminController::class, 'updateHomepage']);
     Route::post('/homepage/reset', [AdminController::class, 'resetHomepage']);
     Route::get('/settlements', [AdminController::class, 'settlements']);
+    Route::get('/refund-applications', [\App\Http\Controllers\Api\RefundApplicationController::class, 'adminIndex']);
     Route::post('/settlements', [AdminController::class, 'storeSettlement']);
     Route::patch('/settlements/{settlement}', [AdminController::class, 'updateSettlement']);
     Route::get('/reports', [AdminController::class, 'reports']);

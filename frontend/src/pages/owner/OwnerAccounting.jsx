@@ -6,6 +6,10 @@ import { taka } from "../../lib/format";
 import { PageHead, StatCard, Card, Table, Loading, Badge } from "../admin/ui";
 import { toast } from "../../store/toastStore";
 import { askConfirm } from "../../store/confirmStore";
+import ReportExportButton from "../../components/ReportExportButton";
+import { accountingReport, ledgerTable, LEGACY_NOTE } from "../../lib/reportDefinitions";
+import { reportFilters } from "../../lib/reportPrint";
+import SettlementRequests from "./SettlementRequests";
 
 const COLORS = ["#059669", "#2563eb", "#f59e0b", "#8b5cf6", "#ef4444", "#0ea5e9", "#14b8a6", "#64748b"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -42,7 +46,10 @@ export default function OwnerAccounting() {
 
   return (
     <div>
-      <PageHead title="Accounting" subtitle="Income, expenses, payroll, profit and ICCMS payout settlements for your centre." />
+      <PageHead title="Accounting" subtitle="Income, expenses, payroll, profit and ICCMS payout settlements for your centre.">
+        <ReportExportButton getReport={async () => accountingReport(await ownerAccounting({ format: "print" }))} />
+      </PageHead>
+      <div className="mb-6"><SettlementRequests onRequested={reload} /></div>
       {d.history?.legacy_aggregate_count > 0 && <p role="status" className="my-3 border-l-4 border-amber-500 bg-amber-50 p-3 text-sm text-amber-950">Legacy payment totals are included. Earlier installment dates are unavailable; these records use the last recorded payment date.</p>}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -77,18 +84,18 @@ export default function OwnerAccounting() {
         </Card>
       )}
 
-      <Card title="ICCMS settlements" action={<span className="text-xs text-slate-400">Based on payment date</span>}>
+      <Card title="Settlement history" action={<span className="text-xs text-slate-400">Requests & payouts</span>}>
         <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
           <p>Cash collected at the centre is excluded from payouts. Cash VAT and fees require separate reconciliation.</p>
           {d.centre_cash && <p className="mt-2"><span>Centre cash retained (all time, after refunds)</span>: {taka(d.centre_cash.net_collected)} · <span>Cash fees and tax to reconcile (all time)</span>: {taka(d.centre_cash.fees_tax_to_reconcile)}</p>}
         </div>
         {!d.settlements?.length ? (
-          <div className="p-10 text-center text-sm text-slate-400">No settlement has been generated yet.</div>
+          <div className="p-10 text-center text-sm text-slate-500">No requests yet. Use “Request settlement” above to send your available payout to admin.</div>
         ) : (
           <Table head={["Settlement", "Period", "Bookings", "Gross", "Fee", "Tax", "Adjustment", "Net payout", "Status"]}>
             {d.settlements.map((row) => (
               <tr key={row.id} className="hover:bg-slate-50">
-                <td className="px-5 py-3 font-mono text-xs text-slate-500">{row.settlement_no}</td>
+                <td className="px-5 py-3 text-xs text-slate-500"><div className="font-mono">{row.settlement_no}</div><div className="mt-1 font-medium text-slate-700">{row.centre?.name}</div></td>
                 <td className="whitespace-nowrap px-5 py-3 text-slate-600">{row.period_start} <span className="text-slate-300">→</span> {row.period_end}</td>
                 <td className="px-5 py-3 text-center tabular-nums">{row.items_count}</td>
                 <td className="px-5 py-3 tabular-nums">{taka(row.gross_amount)}</td>
@@ -215,6 +222,7 @@ function Ledger({ rows, reload }) {
       title="Ledger"
       action={
         <div className="flex flex-wrap items-center gap-2">
+          <ReportExportButton getReport={() => ({ title: "Ledger", meta: reportFilters({ type, search: query, sort: sort.key, direction: sort.dir }), notes: view.some((row) => row.source === "legacy_aggregate") ? [LEGACY_NOTE] : [], sections: [ledgerTable(view)] })} />
           <div className="flex overflow-hidden rounded-lg border border-slate-200">
             {[["all", "All"], ["income", "Income"], ["expense", "Expense"]].map(([v, label]) => (
               <button key={v} onClick={() => setType(v)}

@@ -38,7 +38,7 @@ class CustomerBookingSafetyTest extends TestCase
             'centre_slug' => $this->centre->slug,
             'customer_name' => 'Test Customer', 'nid_number' => '3216549870',
             'event_date' => now()->addDays(20)->toDateString(),
-            'session_type' => 'full_day', 'guest_count' => 40, 'payment_option' => 'advance',
+            'session_type' => 'full_day', 'guest_count' => 40, 'payment_option' => 'full',
         ], $extra);
     }
 
@@ -54,11 +54,21 @@ class CustomerBookingSafetyTest extends TestCase
         $this->assertNull($this->customer->fresh()->nid_number);
     }
 
-    public function test_matching_quote_accepts_decimal_string_and_keeps_advance_plan(): void
+    public function test_matching_quote_accepts_decimal_string_and_requires_full_payment(): void
     {
-        $this->postJson('/api/bookings', $this->payload(['expected_total_amount' => '112875.00']))
-            ->assertCreated()->assertJsonPath('data.total_amount', 112875)
-            ->assertJsonPath('data.payment_option', 'advance')->assertJsonPath('data.paid_amount', 0);
+        $this->postJson('/api/bookings', $this->payload(['expected_total_amount' => '120000.00']))
+            ->assertCreated()->assertJsonPath('data.total_amount', 120000)
+            ->assertJsonPath('data.payment_option', 'full')->assertJsonPath('data.paid_amount', 0)
+            ->assertJsonPath('data.status', 'payment_pending');
+    }
+
+    public function test_customer_cannot_choose_an_advance_plan_or_create_side_effects(): void
+    {
+        $this->postJson('/api/bookings', $this->payload(['payment_option' => 'advance']))
+            ->assertUnprocessable()->assertJsonValidationErrors('payment_option');
+        foreach (['bookings', 'booking_dates', 'availability_slots', 'payment_attempts', 'payments', 'crm_contacts'] as $table) {
+            $this->assertDatabaseCount($table, 0);
+        }
     }
 
     public function test_expected_total_remains_optional_for_existing_clients(): void
@@ -66,14 +76,14 @@ class CustomerBookingSafetyTest extends TestCase
         $this->postJson('/api/bookings', $this->payload())->assertCreated();
     }
 
-    public function test_cash_booking_does_not_create_a_payment_or_mark_customer_paid(): void
+    public function test_customer_cash_booking_is_rejected_without_creating_side_effects(): void
     {
         $this->postJson('/api/bookings', $this->payload([
             'payment_method' => 'Cash', 'payment_option' => 'full',
             'paid_amount' => 112875, 'status' => 'confirmed',
-        ]))->assertCreated()
-            ->assertJsonPath('data.status', 'payment_pending')
-            ->assertJsonPath('data.paid_amount', 0);
+        ]))->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+        $this->assertDatabaseCount('bookings', 0);
+        $this->assertDatabaseCount('availability_slots', 0);
         $this->assertDatabaseCount('payments', 0);
         $this->assertDatabaseCount('payment_receipts', 0);
         $this->assertDatabaseCount('payment_attempts', 0);
@@ -82,7 +92,7 @@ class CustomerBookingSafetyTest extends TestCase
 
     public function test_expected_total_rejects_invalid_precision_and_one_cent_difference(): void
     {
-        foreach (['112875.001', '112875.01', '-1', 'not-money', null] as $amount) {
+        foreach (['120000.001', '120000.01', '-1', 'not-money', null] as $amount) {
             $this->postJson('/api/bookings', $this->payload(['expected_total_amount' => $amount]))
                 ->assertUnprocessable()->assertJsonValidationErrors('expected_total_amount');
         }

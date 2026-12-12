@@ -6,6 +6,9 @@ import { useAuthStore } from "../store/authStore";
 import { useT } from "../store/langStore";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 import WasteRequests from "../components/WasteRequests";
+import ReportExportButton from "../components/ReportExportButton";
+import { collectReportPages } from "../lib/reportPrint";
+import { wasteDelayReport } from "../lib/reportDefinitions";
 
 export default function WasteDelays() {
   const user = useAuthStore((state) => state.user);
@@ -45,6 +48,13 @@ export default function WasteDelays() {
       <div><Link to={home} className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700"><ArrowLeft className="h-4 w-4" />{tr("Dashboard", "ড্যাশবোর্ড")}</Link><h1 className="mt-2 flex items-center gap-2 text-2xl font-bold text-slate-900"><Truck className="h-6 w-6 text-amber-700" />{tr("Waste pickup delays", "বর্জ্য অপসারণে বিলম্ব")}</h1></div>
       <div className="flex items-center gap-2">{user.role === "area_admin" && <LanguageSwitcher tone="dark" />}<button type="button" onClick={load} aria-label={tr("Refresh", "রিফ্রেশ করুন")} title={tr("Refresh", "রিফ্রেশ করুন")} className="grid h-10 w-10 place-items-center rounded-lg border bg-white"><RefreshCw className="h-4 w-4" /></button></div>
     </div>
+    <div className="flex justify-end"><ReportExportButton disabled={!data || !!error} getReport={async () => {
+      const result = await collectReportPages(async (page) => {
+        const response = await wasteDelays(scope, page);
+        return { data: response.pickups.data, meta: response.pickups };
+      });
+      return wasteDelayReport(result.data, scope);
+    }} /></div>
     {error && <p role="alert" className="border-l-2 border-red-500 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     <WasteRequests />
     <div className="flex flex-wrap gap-6 border-y border-slate-200 py-4">

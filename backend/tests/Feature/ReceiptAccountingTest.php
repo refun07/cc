@@ -92,11 +92,13 @@ class ReceiptAccountingTest extends TestCase
         $this->assertEquals(1000, Payment::first()->amount);
     }
 
-    public function test_settle_advance_then_balance_once_each_with_matching_fees(): void
+    public function test_legacy_confirmed_advance_then_balance_settle_once_each_with_matching_fees(): void
     {
         [$admin, , $centre, $booking] = $this->fixture();
         $service = app(SettlementService::class);
         $this->pay($booking, 400, '2026-10-01');
+        // Existing pre-policy confirmations remain reportable without changing receipts.
+        $booking->update(['status' => 'confirmed']);
         $one = $service->generate($centre, ['period_start' => '2026-10-01', 'period_end' => '2026-10-01'], $admin);
         $this->assertEquals(400, $one->gross_amount);
         $this->pay($booking, 600, '2026-10-02');
@@ -169,7 +171,7 @@ class ReceiptAccountingTest extends TestCase
     public function test_offline_collection_retry_and_wrong_owner_are_safe(): void
     {
         [$admin, $owner, , $booking] = $this->fixture();
-        $payload = ['booking_no' => $booking->booking_no, 'payment_method' => 'Cash', 'custom_payment_amount' => 400, 'request_key' => (string) Str::uuid()];
+        $payload = ['booking_no' => $booking->booking_no, 'payment_method' => 'Bank Transfer', 'external_reference' => 'QA-BANK-RETRY-1', 'custom_payment_amount' => 400, 'request_key' => (string) Str::uuid()];
         $this->withToken($admin->api_token)->postJson('/api/owner/payments/offline', $payload)->assertForbidden();
         $this->withToken($owner->api_token)->postJson('/api/owner/payments/offline', $payload)->assertOk();
         $this->withToken($owner->api_token)->postJson('/api/owner/payments/offline', $payload)->assertOk();

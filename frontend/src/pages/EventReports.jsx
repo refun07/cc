@@ -5,6 +5,8 @@ import { eventReports } from "../services/api";
 import { useAuthStore } from "../store/authStore";
 import { useT } from "../store/langStore";
 import LanguageSwitcher from "../components/LanguageSwitcher";
+import ReportExportButton from "../components/ReportExportButton";
+import { eventReport } from "../lib/reportDefinitions";
 
 export default function EventReports() {
   const user = useAuthStore((state) => state.user);
@@ -25,6 +27,7 @@ export default function EventReports() {
 
   return <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><Link to={home} className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-brand-700"><ArrowLeft className="h-4 w-4" />{tr("Dashboard", "ড্যাশবোর্ড")}</Link><h1 className="mt-2 flex items-center gap-2 text-2xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6 text-brand-700" />{tr("Caretaker event reports", "কেয়ারটেকারের অনুষ্ঠান রিপোর্ট")}</h1></div><div className="flex items-center gap-2">{user.role === "area_admin" && <LanguageSwitcher tone="dark" />}<button type="button" onClick={load} aria-label={tr("Refresh", "রিফ্রেশ করুন")} title={tr("Refresh", "রিফ্রেশ করুন")} className="grid h-10 w-10 place-items-center rounded-lg border bg-white"><RefreshCw className="h-4 w-4" /></button><Link to={tickets} className="inline-flex min-h-10 items-center gap-2 rounded-lg border bg-white px-4 text-sm font-semibold text-slate-700"><Ticket className="h-4 w-4" />{tr("Service requests", "সেবা অনুরোধ")}</Link></div></div>
+    <div className="flex justify-end"><ReportExportButton disabled={!data || !!error} getReport={() => eventReport(rows, filter)} /></div>
     {error && <p role="alert" className="border-l-2 border-red-500 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     <div className="flex flex-wrap gap-6 border-y border-slate-200 py-4"><div><p className="text-sm text-slate-500">{tr("Awaiting report", "রিপোর্ট বাকি")}</p><p className="text-2xl font-bold text-amber-700">{data?.pending_count ?? "—"}</p></div><div><p className="text-sm text-slate-500">{tr("Reported", "রিপোর্ট জমা")}</p><p className="text-2xl font-bold text-brand-700">{data?.reported_count ?? "—"}</p></div></div>
     <div className="flex flex-wrap gap-1 border-b border-slate-200">{[["pending", tr("Awaiting report", "রিপোর্ট বাকি")], ["reported", tr("Reported", "রিপোর্ট জমা")], ["all", tr("All", "সব")]].map(([value, label]) => <button key={value} type="button" onClick={() => setFilter(value)} aria-pressed={filter === value} className={`border-b-2 px-3 py-2 text-sm font-semibold ${filter === value ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500"}`}>{label}</button>)}</div>

@@ -5,6 +5,7 @@ import { User, LogOut, CalendarCheck, FileText, Menu, X } from "lucide-react";
 import logo from "../assets/dscc_3.jpg";
 import ekpayLogo from "../assets/ekpay-logo.png";
 import AuthModal from "./AuthModal";
+import ProfileAvatar from "./ProfileAvatar";
 import LanguageSwitcher from "./LanguageSwitcher";
 import { useAuthStore } from "../store/authStore";
 import { useT } from "../store/langStore";
@@ -99,7 +100,7 @@ function Header({ onSignIn }) {
               {user ? (
                 <>
                   <div className="px-3 pb-2">
-                    <div className="text-sm font-semibold text-slate-900">{user.name}</div>
+                    <div data-no-translate className="text-sm font-semibold text-slate-900">{user.name}</div>
                     <div className="text-xs text-slate-400">{user.phone}</div>
                   </div>
                   <button onClick={() => { setMenuOpen(false); nav("/my-bookings"); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
@@ -148,22 +149,19 @@ function AccountMenu({ onSignIn }) {
     );
   }
 
-  const initial = user.name?.[0]?.toUpperCase() || "U";
   return (
     <div className="relative hidden sm:block" onMouseLeave={() => setOpen(false)}>
       <button
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 rounded-lg border border-slate-200 py-1.5 pl-1.5 pr-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
       >
-        <span className="grid h-7 w-7 place-items-center rounded-full bg-brand-600 text-xs font-bold text-white">
-          {initial}
-        </span>
+        <ProfileAvatar user={user} className="h-7 w-7 bg-brand-600 text-xs text-white" />
         <span className="max-w-[8rem] truncate">{user.name.split(" ")[0]}</span>
       </button>
       {open && (
         <div className="absolute right-0 mt-1 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
           <div className="border-b border-slate-100 px-4 py-2">
-            <div className="truncate text-sm font-semibold text-slate-900">{user.name}</div>
+            <div data-no-translate className="truncate text-sm font-semibold text-slate-900">{user.name}</div>
             <div className="text-xs text-slate-400">{user.phone}</div>
           </div>
           <button
@@ -248,22 +246,22 @@ function Footer() {
       </div>
       <div className="border-t border-slate-100">
         <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <div className="flex min-w-0 items-center gap-4">
             <span className="text-sm font-semibold text-slate-900">Pay with</span>
             <img src={ekpayLogo} alt="ekPay" className="h-7 w-20 object-contain" />
-            <div className="flex flex-wrap gap-2" aria-label="Payment channels listed by ekPay">
-              {EKPAY_CHANNELS.map(({ name, image }) => (
-                <span key={name} className="inline-flex h-11 w-[86px] items-center justify-center rounded border border-slate-200 bg-white px-1.5" title={name}>
-                  <img src={`${import.meta.env.BASE_URL}payment-logos/${image}`} alt={name} loading="lazy" className="max-h-8 max-w-full object-contain" />
-                </span>
-              ))}
-            </div>
+          </div>
+          <div className="mt-3 grid w-full min-w-0 grid-cols-3 gap-2 min-[360px]:grid-cols-4 sm:flex sm:flex-wrap" aria-label="Payment channels listed by ekPay">
+            {EKPAY_CHANNELS.map(({ name, image }) => (
+              <span key={name} className="inline-flex h-11 min-w-0 items-center justify-center rounded border border-slate-200 bg-white px-1.5 sm:w-[86px]" title={name}>
+                <img src={`${import.meta.env.BASE_URL}payment-logos/${image}`} alt={name} loading="lazy" className="max-h-7 max-w-full object-contain sm:max-h-8" />
+              </span>
+            ))}
           </div>
           <p className="mt-2 text-xs text-slate-500">Available options are confirmed on the ekPay checkout page and may vary by transaction.</p>
         </div>
       </div>
       <div className="border-t border-slate-100 py-4 text-center text-xs text-slate-400">
-        © {new Date().getFullYear()} Dhaka South City Corporation · Demo build
+        © {new Date().getFullYear()} Dhaka South City Corporation
       </div>
     </footer>
   );

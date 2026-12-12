@@ -41,6 +41,7 @@ class BookingResource extends JsonResource
             'decorator_name' => $this->decorator_name,
             'decorator_phone' => $this->decorator_phone,
             'venue_amount' => (float) $this->venue_amount,
+            'bill_breakdown' => $this->bill_breakdown,
             'food_amount' => (float) $this->food_amount,
             'service_charge' => (float) $this->service_charge,
             'vat_amount' => (float) $this->vat_amount,

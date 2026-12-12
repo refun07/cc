@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import {
   Search, MapPin, Users, Wallet, SlidersHorizontal, ShieldCheck, X, ArrowUpDown,
 } from "lucide-react";
-import { getCentres } from "../services/api";
+import { getCentreAreas, getCentres } from "../services/api";
 import CentreCard from "../components/CentreCard";
 import { Stagger, item } from "../components/motion";
 import { taka } from "../lib/format";
@@ -24,6 +24,9 @@ export default function CentreListing() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [areas, setAreas] = useState([]);
+
+  useEffect(() => { getCentreAreas().then(setAreas).catch(() => {}); }, []);
 
   const [filters, setFilters] = useState({
     q: params.get("q") || "",
@@ -154,7 +157,8 @@ export default function CentreListing() {
               <SlidersHorizontal className="h-4 w-4 text-brand-600" /> Filters
             </span>
             <BarField label="Area" icon={MapPin}>
-              <input value={filters.area} onChange={set("area")} placeholder="e.g. Gulshan" className="input min-w-0" />
+              <input value={filters.area} onChange={set("area")} list="centre-area-options" placeholder={lang === "bn" ? "এলাকা বা ওয়ার্ডের নাম" : "Area or ward name"} className="input min-w-0" />
+              <datalist id="centre-area-options" data-no-translate>{areas.map((area) => <option key={area} value={area} />)}</datalist>
             </BarField>
             <BarField label="Min guests" icon={Users}>
               <input type="number" min="0" value={filters.guests} onChange={set("guests")} placeholder="e.g. 200" className="input min-w-0" />

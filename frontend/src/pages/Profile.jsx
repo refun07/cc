@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { UserCircle2, Phone, Lock, ShieldCheck, Save, LogOut, CalendarCheck } from "lucide-react";
+import { UserCircle2, Phone, Lock, ShieldCheck, Save, LogOut, CalendarCheck, Camera, Upload } from "lucide-react";
 import { useAuthStore } from "../store/authStore";
-import { updateMyProfile, changeMyPassword, requestProfilePhoneOtp } from "../services/api";
+import { updateMyProfile, changeMyPassword, requestProfilePhoneOtp, uploadMyProfilePhoto } from "../services/api";
 import { toast } from "../store/toastStore";
 import NidProfile from "../components/NidProfile";
+import ProfileAvatar from "../components/ProfileAvatar";
+import { prepareVenuePhoto, VENUE_PHOTO_ACCEPT, venuePhotoError } from "../lib/venuePhoto";
 
 export default function Profile() {
   const { user, setAuth, token, logout } = useAuthStore();
@@ -13,10 +15,13 @@ export default function Profile() {
   const [sendingPhoneOtp, setSendingPhoneOtp] = useState(false);
   const [pw, setPw] = useState({ current_password: "", password: "", password_confirmation: "" });
   const [savingPw, setSavingPw] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const photoInput = useRef(null);
+  const cameraInput = useRef(null);
 
   useEffect(() => {
     if (user) setProfile({ name: user.name || "", phone: user.phone || "", code: "" });
-  }, [user]);
+  }, [user?.id, user?.name, user?.phone]);
 
   if (!user) {
     return (
@@ -28,6 +33,17 @@ export default function Profile() {
   }
 
   const phoneChanged = profile.phone !== user.phone;
+  const uploadPhoto = async (event) => {
+    const file = event.target.files?.[0];event.target.value = "";
+    if (!file || uploadingPhoto) return;
+    setUploadingPhoto(true);
+    try {
+      const updated = await uploadMyProfilePhoto(await prepareVenuePhoto(file));
+      useAuthStore.setState((state) => ({ user: { ...state.user, ...updated } }));
+      toast.success("Profile photo updated.");
+    } catch (error) { toast.error(venuePhotoError(error)); }
+    finally { setUploadingPhoto(false); }
+  };
 
   const sendPhoneCode = async () => {
     setSendingPhoneOtp(true);
@@ -76,11 +92,12 @@ export default function Profile() {
       <div className="relative overflow-hidden rounded-3xl bg-slate-900 p-6 text-white shadow-xl sm:p-8">
         <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-brand-500/25 blur-3xl" />
         <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-white/10 text-2xl font-bold ring-1 ring-white/15">
-              {user.name?.[0]?.toUpperCase() || "U"}
-            </span>
-            <div>
+          <div className="flex min-w-0 items-center gap-4">
+            <button type="button" disabled={uploadingPhoto} onClick={() => photoInput.current?.click()} title="Change profile photo" aria-label="Change profile photo" className="relative shrink-0 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white disabled:opacity-50">
+              <ProfileAvatar user={user} />
+              <span className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-brand-600 ring-2 ring-slate-900"><Camera className="h-3.5 w-3.5" /></span>
+            </button>
+            <div className="min-w-0 break-words">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-brand-200">
                 <ShieldCheck className="h-3.5 w-3.5" /> My profile
               </div>
@@ -91,6 +108,12 @@ export default function Profile() {
           <Link to="/my-bookings" className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700">
             <CalendarCheck className="h-4 w-4" /> My bookings
           </Link>
+        </div>
+        <div className="relative mt-5 flex flex-wrap gap-2">
+          <input ref={photoInput} type="file" accept={VENUE_PHOTO_ACCEPT} onChange={uploadPhoto} className="hidden" aria-label="Upload profile photo" disabled={uploadingPhoto} />
+          <input ref={cameraInput} type="file" accept="image/*" capture="user" onChange={uploadPhoto} className="hidden" aria-label="Take profile photo" disabled={uploadingPhoto} />
+          <button type="button" disabled={uploadingPhoto} onClick={() => photoInput.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold disabled:opacity-50"><Upload className="h-4 w-4" />{uploadingPhoto ? "Uploading…" : "Upload photo"}</button>
+          <button type="button" disabled={uploadingPhoto} onClick={() => cameraInput.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-sm font-semibold disabled:opacity-50"><Camera className="h-4 w-4" />Take photo</button>
         </div>
       </div>
 

@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { sanitizeHtml, youtubeEmbedUrl } from "../lib/sanitizeHtml";
 import { ownerUpload } from "../services/api";
+import { useT } from "../store/langStore";
+import { prepareVenuePhoto, VENUE_PHOTO_ACCEPT, venuePhotoError } from "../lib/venuePhoto";
 
 const WIDTHS = ["25%", "50%", "75%", "100%"];
 
@@ -29,6 +31,9 @@ export default function RichTextEditor({
   uploadImage: uploadFn = ownerUpload,
 }) {
   const ref = useRef(null);
+  const lastEmitted = useRef(null);
+  const composing = useRef(false);
+  const { tr } = useT();
   const [active, setActive] = useState({});
   const [empty, setEmpty] = useState(!value);
   const [uploading, setUploading] = useState(false);
@@ -39,7 +44,7 @@ export default function RichTextEditor({
     const el = ref.current;
     if (!el) return;
     const incoming = value || "";
-    if (el.innerHTML !== incoming) el.innerHTML = incoming;
+    if (incoming !== lastEmitted.current && el.innerHTML !== incoming) el.innerHTML = sanitizeHtml(incoming);
     setEmpty(!el.textContent.trim() && !el.querySelector("li, br, img, iframe"));
   }, [value]);
 
@@ -62,9 +67,11 @@ export default function RichTextEditor({
 
   const emit = () => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || composing.current) return;
     setEmpty(!el.textContent.trim() && !el.querySelector("li, br, img, iframe"));
-    onChange(sanitizeHtml(el.innerHTML));
+    const clean = sanitizeHtml(el.innerHTML);
+    lastEmitted.current = clean;
+    onChange(clean);
   };
 
   /** Run a formatting command against the current selection, keeping focus. */
@@ -83,9 +90,9 @@ export default function RichTextEditor({
   };
 
   const addLink = () => {
-    const url = window.prompt("Link URL", "https://");
+    const url = window.prompt(tr("Link URL"), "https://");
     if (!url) return;
-    if (!/^(https?:|mailto:|tel:)/i.test(url)) return window.alert("Only http, https, mailto or tel links are allowed.");
+    if (!/^(https?:|mailto:|tel:)/i.test(url)) return window.alert(tr("Only http, https, mailto or tel links are allowed."));
     exec("createLink", url);
   };
 
@@ -100,18 +107,18 @@ export default function RichTextEditor({
     if (!file) return;
     setUploading(true);
     try {
-      const { url } = await uploadFn(file);
+      const { url } = await uploadFn(await prepareVenuePhoto(file));
       insertHtml(`<img src="${url}" alt="" width="100%" /><p><br/></p>`);
-    } catch {
-      window.alert("Could not upload that image.");
+    } catch (error) {
+      window.alert(tr(venuePhotoError(error)));
     } finally { setUploading(false); }
   };
 
   const addVideo = () => {
-    const raw = window.prompt("YouTube video URL", "https://www.youtube.com/watch?v=");
+    const raw = window.prompt(tr("YouTube video URL"), "https://www.youtube.com/watch?v=");
     if (!raw) return;
     const embed = youtubeEmbedUrl(raw);
-    if (!embed) return window.alert("That doesn't look like a YouTube link.");
+    if (!embed) return window.alert(tr("That doesn't look like a YouTube link."));
     insertHtml(`<iframe src="${embed}" width="100%" allowfullscreen></iframe><p><br/></p>`);
   };
 
@@ -147,18 +154,38 @@ export default function RichTextEditor({
 
   // Paste as plain text so foreign markup never enters the document.
   const onPaste = (event) => {
+    const clipboard = event.clipboardData;
+    if (!clipboard) return;
     event.preventDefault();
-    const text = event.clipboardData.getData("text/plain");
+    const text = clipboard.getData("text/plain");
     const embed = youtubeEmbedUrl(text);
     if (embed) insertHtml(`<iframe src="${embed}" width="100%" allowfullscreen></iframe><p><br/></p>`);
-    else { document.execCommand("insertText", false, text); emit(); }
+    else {
+      ref.current?.focus();
+      const html = clipboard.getData("text/html");
+      const template = document.createElement("template");
+      if (html && !text) template.innerHTML = sanitizeHtml(html);
+      else text.replace(/\r\n?/g, "\n").split("\n").forEach((line, index) => {
+        if (index) template.content.append(document.createElement("br"));
+        template.content.append(document.createTextNode(line));
+      });
+      const selection = window.getSelection();
+      const range = selection?.rangeCount && ref.current.contains(selection.anchorNode) && ref.current.contains(selection.focusNode)
+        ? selection.getRangeAt(0) : document.createRange();
+      if (!selection?.rangeCount || !ref.current.contains(selection.anchorNode) || !ref.current.contains(selection.focusNode)) { range.selectNodeContents(ref.current); range.collapse(false); }
+      range.deleteContents();
+      const last = template.content.lastChild;
+      range.insertNode(template.content);
+      if (last) { range.setStartAfter(last); range.collapse(true); selection?.removeAllRanges(); selection?.addRange(range); }
+      emit();
+    }
   };
 
   const Btn = ({ cmd, arg, onClick: click, title, icon: Icon, isActive, disabled }) => (
     <button
       type="button"
-      title={title}
-      aria-label={title}
+      title={tr(title)}
+      aria-label={tr(title)}
       aria-pressed={!!isActive}
       disabled={disabled}
       onMouseDown={(e) => e.preventDefault()} // keep the selection
@@ -193,7 +220,7 @@ export default function RichTextEditor({
           onMouseDown={(e) => e.preventDefault()}
         >
           {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
-          <input type="file" accept="image/*" className="hidden" disabled={uploading} onChange={(e) => { uploadImage(e.target.files[0]); e.target.value = ""; }} />
+          <input type="file" accept={VENUE_PHOTO_ACCEPT} className="hidden" disabled={uploading} onChange={(e) => { uploadImage(e.target.files[0]); e.target.value = ""; }} />
         </label>
 
         <Btn onClick={addVideo} title="Embed YouTube video" icon={MonitorPlay} />
@@ -203,7 +230,7 @@ export default function RichTextEditor({
       {/* Contextual toolbar for a selected image / video */}
       {selected && (
         <div className="flex flex-wrap items-center gap-2 border-b border-brand-100 bg-brand-50/70 px-3 py-2">
-          <span className="text-xs font-semibold text-slate-600">{selected.tagName === "IMG" ? "Image" : "Video"} size</span>
+          <span className="text-xs font-semibold text-slate-600">{tr(selected.tagName === "IMG" ? "Image size" : "Video size")}</span>
           {WIDTHS.map((w) => (
             <button key={w} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => resize(w)}
               className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${selected.getAttribute("width") === w ? "bg-brand-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:text-brand-700"}`}>
@@ -224,10 +251,14 @@ export default function RichTextEditor({
         <div
           ref={ref}
           contentEditable
+          data-no-translate
           suppressContentEditableWarning
           role="textbox"
+          aria-label={tr("Description")}
           aria-multiline="true"
           onInput={emit}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; emit(); }}
           onBlur={emit}
           onPaste={onPaste}
           onClick={onClick}

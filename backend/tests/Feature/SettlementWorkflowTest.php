@@ -56,9 +56,9 @@ class SettlementWorkflowTest extends TestCase
         $response = $this->withToken($this->admin->api_token)
             ->postJson('/api/admin/settlements', $payload)
             ->assertCreated()
-            ->assertJsonPath('data.gross_amount', 112875)
+            ->assertJsonPath('data.gross_amount', 120000)
             ->assertJsonPath('data.commission_amount', 5000)
-            ->assertJsonPath('data.tax_amount', 7875)
+            ->assertJsonPath('data.tax_amount', 15000)
             ->assertJsonPath('data.net_amount', 100000)
             ->assertJsonCount(1, 'data.items');
 

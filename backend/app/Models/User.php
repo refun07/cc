@@ -42,6 +42,7 @@ class User extends Authenticatable
         'remember_token',
         'api_token',
         'nid_number',
+        'profile_photo_path',
     ];
 
     /**

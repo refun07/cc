@@ -5,6 +5,7 @@ import { PageHead, Loading } from "../admin/ui";
 import { toast } from "../../store/toastStore";
 import { askConfirm } from "../../store/confirmStore";
 import { useT } from "../../store/langStore";
+import BillItemsEditor from "../../components/BillItemsEditor";
 
 const blank = (centreId) => ({ centre_id: centreId, name: "", phone: "", service_area: "", address: "", description: "", status: "active" });
 
@@ -79,6 +80,7 @@ export default function OwnerDecorators() {
           <Field label="Address"><input className="input" maxLength={255} value={editing.address || ""} onChange={(event) => setEditing((current) => ({ ...current, address: event.target.value }))} /></Field>
           <Field label="Basic information" full><textarea rows={4} maxLength={1000} className="input resize-y" value={editing.description || ""} onChange={(event) => setEditing((current) => ({ ...current, description: event.target.value }))} /></Field>
           <Field label="Status"><select className="input" value={editing.status} onChange={(event) => setEditing((current) => ({ ...current, status: event.target.value }))}><option value="active">Active</option><option value="inactive">Inactive</option></select></Field>
+          <div className="sm:col-span-2"><BillItemsEditor estimate value={editing.estimate_items} onChange={value => setEditing(current => ({ ...current, estimate_items: value }))} /></div>
         </div>
         <div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setEditing(null)} className="min-h-10 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600">Cancel</button><button disabled={busy} className="min-h-10 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50">{busy ? "Saving…" : "Save decorator"}</button></div>
       </form>

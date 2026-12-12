@@ -10,15 +10,20 @@ class CommunityCentre extends Model
 
     protected $attributes = [
         'booking_prefix' => 'ICCMS',
+        'commission_rate' => 0,
     ];
 
     protected $casts = [
         'is_verified' => 'boolean',
         'base_price' => 'decimal:2',
         'half_day_price' => 'decimal:2',
+        'morning_price' => 'decimal:2',
+        'evening_price' => 'decimal:2',
         'full_day_price' => 'decimal:2',
         'commission_rate' => 'decimal:2',
         'rating' => 'decimal:2',
+        'special_prices' => 'array',
+        'bill_items' => 'array',
     ];
 
     protected static function booted(): void
@@ -28,6 +33,31 @@ class CommunityCentre extends Model
                 $centre->working_area = $centre->area;
             }
         });
+    }
+
+    public function sessionPrice(string $session, ?CentreFloor $floor = null, ?string $date = null): float
+    {
+        if ($date !== null) {
+            $day = strtolower(\Carbon\CarbonImmutable::parse($date, 'Asia/Dhaka')->format('l'));
+            if (in_array($day, ['friday', 'saturday'], true)) {
+                // A blank override uses this floor/centre's normal session rate.
+                $special = ($floor ? $floor->special_prices : $this->special_prices)[$day][$session] ?? null;
+                if ($special !== null && $special !== '') {
+                    return (float) $special;
+                }
+            }
+        }
+        if ($session === 'full_day') {
+            return (float) ($floor && $floor->full_day_price > 0 ? $floor->full_day_price : $this->full_day_price);
+        }
+        $field = $session === 'half_day_evening' ? 'evening_price' : 'morning_price';
+        if ($floor && $floor->$field !== null) {
+            return (float) $floor->$field;
+        }
+        if ($floor && $floor->half_day_price > 0) {
+            return (float) $floor->half_day_price;
+        }
+        return (float) ($this->$field ?? $this->half_day_price);
     }
 
     public function owner()

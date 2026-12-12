@@ -31,6 +31,7 @@ class AreaAdminController extends Controller
                 'customer_name' => $booking->customer_name,
                 'customer_phone' => $booking->customer_phone,
                 'status' => $booking->status,
+                'due_amount' => (float) $booking->due_amount,
             ]);
 
         return response()->json(['data' => [

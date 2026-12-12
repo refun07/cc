@@ -8,13 +8,17 @@ import { taka } from "../../lib/format";
 import { Badge, Card, Loading, PageHead, StatCard, Table } from "./ui";
 import { toast } from "../../store/toastStore";
 import { askConfirm } from "../../store/confirmStore";
+import ReportExportButton from "../../components/ReportExportButton";
+import { settlementReport } from "../../lib/reportDefinitions";
+import LanguageSwitcher from "../../components/LanguageSwitcher";
+import AdminRefundApplications from "../../components/AdminRefundApplications";
 
 const FILTERS = ["", "pending", "approved", "paid", "held"];
 
 export default function AdminSettlements() {
   const [data, setData] = useState(null);
   const [centres, setCentres] = useState([]);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState("pending");
   const [creating, setCreating] = useState(false);
   const [paying, setPaying] = useState(null);
   const [busy, setBusy] = useState(null);
@@ -35,13 +39,13 @@ export default function AdminSettlements() {
   const transition = async (row, next) => {
     if (next === "paid") { setPaying(row); return; }
     if (!(await askConfirm({
-      title: next === "held" ? "Place settlement on hold?" : `${next[0].toUpperCase() + next.slice(1)} settlement?`,
-      message: next === "held" ? "The owner will see that payout processing is paused." : `Settlement ${row.settlement_no} will move to ${next}.`,
-      confirmText: next === "held" ? "Place on hold" : "Confirm",
+      title: next === "held" ? "Place settlement on hold?" : next === "approved" ? "Approve settlement request?" : "Resume settlement?",
+      message: next === "held" ? "The owner will see that payout processing is paused." : next === "approved" ? `Approve ${taka(row.net_amount)} for ${row.centre?.name}? You can record the payout from the Approved tab once payment is made.` : `Settlement ${row.settlement_no} will move to ${next}.`,
+      confirmText: next === "held" ? "Place on hold" : next === "approved" ? "Approve request" : "Confirm",
       danger: next === "held",
     }))) return;
     setBusy(row.id);
-    try { await adminUpdateSettlement(row.id, { status: next }); toast.success("Settlement updated."); load(); }
+    try { await adminUpdateSettlement(row.id, { status: next }); toast.success(next === "approved" ? "Request approved. Record the payout from the Approved tab once paid." : "Settlement updated."); load(); }
     catch (e) { toast.error(apiError(e)); }
     finally { setBusy(null); }
   };
@@ -49,12 +53,19 @@ export default function AdminSettlements() {
   const s = data?.summary || {};
   return (
     <div>
-      <PageHead title="Settlements" subtitle="Reconcile paid bookings, approve centre payouts, and keep an auditable payment trail.">
-        <button onClick={() => setCreating(true)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
-          <Plus className="h-4 w-4" /> Generate settlement
+      <PageHead title="Settlements" subtitle="Review centre requests, approve them, then record the payout.">
+        <div className="flex flex-wrap gap-2">
+        <ReportExportButton disabled={!data || !!error} getReport={() => settlementReport(data, status)} />
+        <button onClick={() => setCreating(true)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50">
+          <Plus className="h-4 w-4" /> Manual settlement
         </button>
+        </div>
       </PageHead>
 
+      <p className="mb-4 rounded-xl bg-brand-50 p-4 text-sm text-brand-800">Centre sends request → Admin approves → Payout is recorded</p>
+
+      <details className="mb-4 rounded-xl border border-slate-200 bg-white p-4">
+        <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold text-slate-700">Cash reconciliation & financial summary</summary>
       <div className="mb-4 border-l-4 border-amber-500 bg-amber-50 p-4 text-sm text-amber-900">
         <p>Cash collected at the centre is excluded from payouts. Cash VAT and fees require separate reconciliation.</p>
         {data?.centre_cash && <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
@@ -72,10 +83,12 @@ export default function AdminSettlements() {
         <StatCard icon={HandCoins} label="Paid to centres" value={s.paid || 0} money accent="emerald" />
       </div>}
 
+      </details>
+
       <div className="my-5 flex flex-wrap gap-2" aria-label="Filter settlements by status">
-        {FILTERS.map((f) => <button key={f || "all"} onClick={() => setStatus(f)}
-          className={`min-h-10 rounded-full px-4 text-xs font-semibold capitalize transition ${status === f ? "bg-brand-600 text-white" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
-          {f || "All"}
+        {FILTERS.map((f) => <button key={f || "all"} aria-pressed={status === f} onClick={() => setStatus(f)}
+          className={`min-h-11 rounded-full px-4 text-xs font-semibold capitalize transition ${status === f ? "bg-brand-600 text-white" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
+          {f === "pending" ? "Awaiting approval" : f || "All"}
         </button>)}
       </div>
 
@@ -83,23 +96,33 @@ export default function AdminSettlements() {
         {error ? <div role="alert" className="p-6 text-rose-700"><p>{error}</p><button type="button" onClick={load} className="mt-3 min-h-11 rounded-lg border border-rose-200 px-4 font-semibold">Retry</button></div> : !data ? <Loading /> : data.data.length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-12 text-center">
             <HandCoins className="h-9 w-9 text-slate-300" />
-            <div className="font-semibold text-slate-600">No settlements found</div>
-            <div className="max-w-sm text-sm text-slate-400">Generate one after a centre has paid bookings in the selected payment period.</div>
+            <div className="font-semibold text-slate-600">{status === "pending" ? "No requests awaiting approval" : "No settlements found"}</div>
+            <div className="max-w-sm text-sm text-slate-400">Community centres send requests from their Accounting page. Their requests appear here automatically.</div>
           </div>
         ) : (
-          <Table head={["Settlement", "Centre", "Payment period", "Settlement items", "Gross", "Fees + tax", "Net payout", "Status", "Actions"]}>
+          <Table head={["Request", "Centre", "Requested by", "Net payout", "Status", "Actions"]}>
             {data.data.map((row) => <tr key={row.id} className="hover:bg-slate-50">
-              <td className="px-5 py-3 font-mono text-xs text-slate-500">{row.settlement_no}</td>
-              <td className="px-5 py-3"><div className="font-medium text-slate-800">{row.centre?.name}</div><div className="text-xs text-slate-400">Future rate {Number(row.centre?.commission_rate || 0)}%</div></td>
-              <td className="whitespace-nowrap px-5 py-3 text-slate-600">{row.period_start} <span className="text-slate-300">→</span> {row.period_end}</td>
-              <td className="px-5 py-3 text-center tabular-nums">{row.items_count}</td>
-              <td className="px-5 py-3 font-semibold tabular-nums">{taka(row.gross_amount)}</td>
-              <td className="px-5 py-3 tabular-nums text-slate-500">{taka(Number(row.commission_amount) + Number(row.tax_amount))}</td>
+              <td className="px-5 py-3 text-xs text-slate-600">
+                <div className="font-mono">{row.settlement_no}</div>
+                <div className="mt-1">{new Date(row.created_at).toLocaleDateString("en-GB")}</div>
+                <details className="mt-1 min-w-48">
+                  <summary className="min-h-11 cursor-pointer py-2.5 font-semibold text-brand-700">View breakdown</summary>
+                  <div className="space-y-1 pb-2">
+                    <p>Payment period: {row.period_start} to {row.period_end}</p>
+                    <p>{row.items_count} payment items · Gross {taka(row.gross_amount)}</p>
+                    <p>Platform fee {taka(row.commission_amount)} · Tax {taka(row.tax_amount)}</p>
+                    <p>Adjustment {taka(row.adjustment_amount)}</p>
+                    {row.notes && <p className="max-w-xs whitespace-pre-wrap">{row.notes}</p>}
+                  </div>
+                </details>
+              </td>
+              <td className="px-5 py-3 font-medium text-slate-800">{row.centre?.name}</td>
+              <td className="px-5 py-3 text-sm text-slate-600"><div>{row.creator?.name || "—"}</div><div className="text-xs text-slate-500">{row.creator?.role === "owner" ? "Centre request" : "Admin generated"}</div></td>
               <td className="px-5 py-3 font-extrabold tabular-nums text-emerald-700">{taka(row.net_amount)}</td>
               <td className="px-5 py-3"><Badge status={row.status} />{row.contains_centre_cash && <div className="mt-1 text-xs font-semibold text-amber-800">Centre cash: reconciliation required</div>}{row.payment_reference && <div className="mt-1 font-mono text-[10px] text-slate-400">{row.payment_reference}</div>}</td>
               <td className="px-5 py-3"><div className="flex min-w-max gap-2">
                 {row.status === "pending" && <Action disabled={busy === row.id || row.contains_centre_cash} onClick={() => transition(row, "approved")} icon={Check}>Approve</Action>}
-                {row.status === "approved" && <Action disabled={busy === row.id || row.contains_centre_cash} onClick={() => transition(row, "paid")} icon={HandCoins}>Pay</Action>}
+                {row.status === "approved" && <Action disabled={busy === row.id || row.contains_centre_cash} onClick={() => transition(row, "paid")} icon={HandCoins}>Record payout</Action>}
                 {["pending", "approved"].includes(row.status) && <Action disabled={busy === row.id} onClick={() => transition(row, "held")} icon={Pause} danger>Hold</Action>}
                 {row.status === "held" && <Action disabled={busy === row.id} onClick={() => transition(row, "pending")} icon={Play}>Resume</Action>}
               </div></td>
@@ -110,6 +133,7 @@ export default function AdminSettlements() {
 
       <GenerateModal open={creating} centres={centres} onClose={() => setCreating(false)} onCreated={load} />
       <PayModal settlement={paying} onClose={() => setPaying(null)} onPaid={load} />
+      <AdminRefundApplications centres={centres} />
     </div>
   );
 }
@@ -120,11 +144,11 @@ function GenerateModal({ open, centres, onClose, onCreated }) {
     return { centre_id: "", period_start: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`, period_end: now.toISOString().slice(0, 10), adjustment_amount: 0, notes: "" };
   }, []);
   const [form, setForm] = useState(defaults);
-  const [rate, setRate] = useState(5);
+  const [rate, setRate] = useState(0);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setForm(defaults); setRate(5); } }, [open, defaults]);
+  useEffect(() => { if (open) { setForm(defaults); setRate(0); } }, [open, defaults]);
   const selected = centres.find((c) => String(c.id) === String(form.centre_id));
-  useEffect(() => { if (selected) setRate(Number(selected.commission_rate ?? 5)); }, [selected]);
+  useEffect(() => { if (selected) setRate(Number(selected.commission_rate ?? 0)); }, [selected]);
   if (!open) return null;
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -179,11 +203,12 @@ function PayModal({ settlement, onClose, onPaid }) {
 function Modal({ title, onClose, children }) {
   return <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" onClick={onClose} role="presentation">
     <div className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="settlement-modal-title">
+      <div className="mb-3 flex justify-end"><LanguageSwitcher /></div>
       <div className="mb-5 flex items-center justify-between"><h2 id="settlement-modal-title" className="font-display text-xl font-bold text-slate-900">{title}</h2><button onClick={onClose} aria-label="Close" className="grid h-11 w-11 place-items-center rounded-full text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>{children}
     </div>
   </div>;
 }
 
 function Field({ label, children }) { return <label className="block"><span className="text-xs font-semibold text-slate-600">{label}</span><div className="mt-1">{children}</div></label>; }
-function Action({ icon: Icon, children, danger, ...props }) { return <button {...props} className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold disabled:opacity-50 ${danger ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}><Icon className="h-3.5 w-3.5" />{children}</button>; }
+function Action({ icon: Icon, children, danger, ...props }) { return <button {...props} className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold disabled:opacity-50 ${danger ? "bg-rose-50 text-rose-700 hover:bg-rose-100" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}><Icon className="h-3.5 w-3.5" />{children}</button>; }
 function apiError(err) { return err.response?.data?.errors ? Object.values(err.response.data.errors)[0][0] : err.response?.data?.message || "Request failed."; }

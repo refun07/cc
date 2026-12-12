@@ -83,7 +83,8 @@ class CoordinatorController extends Controller
 
     public function storeBooking(Request $request, BookingService $service)
     {
-        abort_unless($request->user()->hasCoordinatorPermission('bookings.create'), 403);
+        $user = $request->user();
+        abort_unless($user->role === 'area_admin' || $user->hasCoordinatorPermission('bookings.create'), 403);
         $data = $request->validate([
             'centre_slug' => ['required', 'string', 'exists:community_centres,slug'],
             'centre_floor_id' => ['nullable', 'integer', 'exists:centre_floors,id'],
@@ -96,17 +97,25 @@ class CoordinatorController extends Controller
             'event_manager_name' => ['nullable', 'required_with:event_manager_phone', 'string', 'max:255'],
             'event_manager_phone' => ['nullable', 'required_with:event_manager_name', 'regex:/^01[0-9]{9}$/'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'mark_paid' => ['nullable', 'boolean'],
+            'payment_method' => ['nullable', 'in:Cash'],
+            'payment_option' => ['nullable', 'in:full'],
             'booking_dates' => ['nullable', 'array', 'min:1', 'max:30'],
             'booking_dates.*.date' => ['required', 'date', 'after_or_equal:today', 'distinct'],
             'booking_dates.*.session_type' => ['required', 'in:full_day,half_day_morning,half_day_evening'],
         ]);
 
         $centre = CommunityCentre::where('slug', $data['centre_slug'])->firstOrFail();
-        abort_unless($request->user()->coordinatesCentre($centre->id), 403);
+        abort_unless($user->role === 'area_admin'
+            ? filled($user->area_scope) && $centre->working_area === $user->area_scope
+            : $user->coordinatesCentre($centre->id), 403);
+        abort_if($request->boolean('mark_paid') && !in_array($user->role, ['caretaker', 'area_admin'], true), 403);
 
-        $booking = DB::transaction(function () use ($centre, $data, $service) {
+        $booking = DB::transaction(function () use ($centre, $data, $service, $request) {
             $booking = $service->create($centre, $data);
             $booking->update(['status' => 'payment_pending']);
+
+            if ($data['mark_paid'] ?? false) $service->applyPayment($booking, 'Cash', 'full', null, null, \App\Support\OfflinePaymentTrace::fromRequest($request, 'Cash'));
 
             return $booking->fresh();
         });
