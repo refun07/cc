@@ -2,13 +2,18 @@ import { useEffect, useState } from "react";
 import { Save, ExternalLink, Check, Upload, ImageIcon, Trash2, Plus, Pencil } from "lucide-react";
 import { FACILITY_ICONS, facilityIcon, resolveIconKey } from "../../lib/facilityIcons";
 import RichTextEditor from "../../components/RichTextEditor";
+import SpecialDayPrices from "../../components/SpecialDayPrices";
+import BillItemsEditor from "../../components/BillItemsEditor";
 import { ownerProfile, ownerUpdateProfile, ownerUploadCover, ownerAddGallery, ownerDeleteGallery, ownerFloors, ownerCreateFloor, ownerUpdateFloor, ownerDeleteFloor, ownerAddFacility, ownerUpdateFacility, ownerDeleteFacility } from "../../services/api";
 import { PageHead, Card, Loading } from "../admin/ui";
 import { toast } from "../../store/toastStore";
 import { askConfirm } from "../../store/confirmStore";
 import { tourUrl } from "../../lib/tourUrl";
+import { prepareVenuePhoto, VENUE_PHOTO_ACCEPT, venuePhotoError } from "../../lib/venuePhoto";
+import { useT } from "../../store/langStore";
 
 export default function OwnerProfile() {
+  const { lang } = useT();
   const [centre, setCentre] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -25,9 +30,11 @@ export default function OwnerProfile() {
       refreshImages(c);
       setForm({
         name: c.name || "", area: c.area || "", address: c.address || "", description: c.description || "",
-        capacity: c.capacity || 0, base_price: c.base_price || 0, half_day_price: c.half_day_price || 0,
+        capacity: c.capacity || 0, base_price: c.base_price || 0, morning_price: c.morning_price ?? c.half_day_price ?? 0, evening_price: c.evening_price ?? c.half_day_price ?? 0,
         full_day_price: c.full_day_price || 0, virtual_tour_url: c.virtual_tour_url || "",
         booking_prefix: c.booking_prefix || "ICCMS",
+        special_prices: c.special_prices || {},
+        bill_items: c.bill_items || [],
       });
     }).catch(() => setCentre(false));
   }, []);
@@ -45,7 +52,8 @@ export default function OwnerProfile() {
         ...form,
         capacity: Number(form.capacity),
         base_price: Number(form.base_price),
-        half_day_price: Number(form.half_day_price),
+        morning_price: Number(form.morning_price),
+        evening_price: Number(form.evening_price),
         full_day_price: Number(form.full_day_price),
         virtual_tour_url: form.virtual_tour_url || null,
         booking_prefix: (form.booking_prefix || "ICCMS").toUpperCase(),
@@ -58,17 +66,17 @@ export default function OwnerProfile() {
   };
 
   const uploadCover = async (file) => {
-    if (!file) return;
+    if (!file || uploading) return;
     setUploading(true);
-    try { const r = await ownerUploadCover(file); setCover(r.url); toast.success("Cover photo updated."); }
-    catch { toast.error("Upload failed."); }
+    try { const r = await ownerUploadCover(await prepareVenuePhoto(file)); setCover(r.url); toast.success("Cover photo updated."); }
+    catch (error) { toast.error(venuePhotoError(error)); }
     finally { setUploading(false); }
   };
   const addGallery = async (file) => {
-    if (!file) return;
+    if (!file || uploading) return;
     setUploading(true);
-    try { const r = await ownerAddGallery(file); setGallery((g) => [...g, r.data]); toast.success("Image added."); }
-    catch { toast.error("Upload failed."); }
+    try { const r = await ownerAddGallery(await prepareVenuePhoto(file)); setGallery((g) => [...g, r.data]); toast.success("Image added."); }
+    catch (error) { toast.error(venuePhotoError(error)); }
     finally { setUploading(false); }
   };
   const removeGallery = async (img) => {
@@ -95,17 +103,17 @@ export default function OwnerProfile() {
             </div>
             <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
               <Upload className="h-4 w-4" /> {uploading ? "Uploading…" : "Change cover"}
-              <input type="file" accept="image/*" className="hidden" onChange={(e) => uploadCover(e.target.files[0])} />
+              <input aria-label={lang === "bn" ? "কভার ছবি আপলোড" : "Upload cover photo"} type="file" accept={VENUE_PHOTO_ACCEPT} disabled={uploading} className="hidden" onChange={(e) => { uploadCover(e.target.files[0]); e.target.value = ""; }} />
             </label>
             <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
-              Recommended: <span className="font-semibold text-slate-500">1600 × 900 px</span> (16:9 landscape) · JPG or PNG · under 5 MB.
+              {lang === "bn" ? "প্রস্তাবিত: ১৬০০ × ৯০০ পিক্সেল। JPG, PNG, WebP বা HEIC; সর্বোচ্চ ২৪ MB।" : "Recommended: 1600 × 900 px. JPG, PNG, WebP or HEIC; up to 24 MB."}
             </p>
           </div>
 
           <div>
             <div className="mb-1 text-xs font-semibold text-slate-500">Gallery</div>
             <p className="mb-2 text-[11px] leading-relaxed text-slate-400">
-              Recommended: <span className="font-semibold text-slate-500">1200 × 1200 px</span> (square) · JPG or PNG · under 5 MB each.
+              {lang === "bn" ? "প্রস্তাবিত: ১২০০ × ১২০০ পিক্সেল। JPG, PNG, WebP বা HEIC; প্রতিটি সর্বোচ্চ ২৪ MB।" : "Recommended: 1200 × 1200 px. JPG, PNG, WebP or HEIC; up to 24 MB each."}
             </p>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4">
               {gallery.map((img) => (
@@ -116,7 +124,7 @@ export default function OwnerProfile() {
               ))}
               <label className="grid aspect-square cursor-pointer place-items-center rounded-xl border-2 border-dashed border-slate-300 text-slate-400 transition hover:border-brand-400 hover:text-brand-600">
                 <div className="flex flex-col items-center gap-1 text-xs font-semibold"><Plus className="h-5 w-5" /> Add</div>
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => addGallery(e.target.files[0])} />
+                <input aria-label={lang === "bn" ? "গ্যালারির ছবি আপলোড" : "Upload gallery photo"} type="file" accept={VENUE_PHOTO_ACCEPT} disabled={uploading} className="hidden" onChange={(e) => { addGallery(e.target.files[0]); e.target.value = ""; }} />
               </label>
             </div>
           </div>
@@ -130,13 +138,13 @@ export default function OwnerProfile() {
             <L label="Area"><input className="input" value={form.area ?? ""} onChange={set("area")} placeholder="e.g. Basabo" /></L>
             <L label="Working area"><input className="input bg-slate-50" value={centre.working_area || ""} readOnly /></L>
             <L label="Address" full><input className="input" value={form.address ?? ""} onChange={set("address")} /></L>
-            <L label="Description" full>
+            <div className="col-span-2"><span className="text-xs font-semibold text-slate-500">Description</span><div className="mt-1">
               <RichTextEditor
                 value={form.description ?? ""}
                 onChange={(html) => setForm((f) => ({ ...f, description: html }))}
                 placeholder="Describe your venue — halls, catering, parking, standout features…"
               />
-            </L>
+            </div></div>
             <L label="Virtual tour URL" full>
               <input type="url" className="input" maxLength={255} placeholder="https://…" value={form.virtual_tour_url ?? ""} onChange={set("virtual_tour_url")} />
               {tourUrl(form.virtual_tour_url) && <a href={tourUrl(form.virtual_tour_url)} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:underline"><ExternalLink className="h-4 w-4" /> Open virtual tour</a>}
@@ -150,7 +158,7 @@ export default function OwnerProfile() {
                 placeholder="ICCMS"
               />
               <p className="mt-1 text-[11px] text-slate-400">
-                2–12 letters/numbers. New bookings will look like <span className="font-mono font-semibold text-slate-600">{(form.booking_prefix || "ICCMS")}-A1B2C3D4</span>. Existing booking numbers don't change.
+                {lang === "bn" ? "২–১২টি ইংরেজি অক্ষর বা সংখ্যা। নতুন বুকিং নম্বর হবে " : "2–12 letters/numbers. New bookings will look like "}<span className="font-mono font-semibold text-slate-600">{(form.booking_prefix || "ICCMS")}-A1B2C3D4</span>{lang === "bn" ? "। পুরোনো বুকিং নম্বর অপরিবর্তিত থাকবে।" : ". Existing booking numbers don't change."}
               </p>
             </L>
           </div>
@@ -159,9 +167,11 @@ export default function OwnerProfile() {
         <Card title="Capacity & pricing">
           <div className="space-y-4 p-5">
             <L label="Capacity (guests)"><input type="number" className="input" value={form.capacity ?? 0} onChange={set("capacity")} /></L>
-            <L label="Base price (৳)"><input type="number" className="input" value={form.base_price ?? 0} onChange={set("base_price")} /></L>
-            <L label="Half-day price (৳)"><input type="number" className="input" value={form.half_day_price ?? 0} onChange={set("half_day_price")} /></L>
-            <L label="Full-day price (৳)"><input type="number" className="input" value={form.full_day_price ?? 0} onChange={set("full_day_price")} /></L>
+            <L label="Morning price (৳)"><input type="number" min="0" step="0.01" required className="input" value={form.morning_price} onChange={set("morning_price")} /></L>
+            <L label="Evening price (৳)"><input type="number" min="0" step="0.01" required className="input" value={form.evening_price} onChange={set("evening_price")} /></L>
+            <L label="Full-day price (৳)"><input type="number" min="0" step="0.01" required className="input" value={form.full_day_price ?? 0} onChange={set("full_day_price")} /></L>
+            <SpecialDayPrices value={form.special_prices} onChange={(value) => setForm((f) => ({ ...f, special_prices: value }))} />
+            <BillItemsEditor value={form.bill_items} onChange={(value) => setForm(f => ({ ...f, bill_items: value }))} />
             <p className="text-[11px] text-slate-400">These are the venue defaults. Floors with their own capacity/pricing override them.</p>
             <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-3 font-semibold text-white hover:bg-brand-700 disabled:opacity-60">
               {saved ? <><Check className="h-4 w-4" /> Saved</> : <><Save className="h-4 w-4" /> {busy ? "Saving…" : "Save changes"}</>}
@@ -270,7 +280,7 @@ function FacilitiesCard({ centre }) {
   );
 }
 
-const FLOOR_BLANK = { name: "", description: "", capacity: 0, half_day_price: 0, full_day_price: 0, sort_order: 0, status: "active" };
+const FLOOR_BLANK = { name: "", description: "", capacity: 0, morning_price: "", evening_price: "", full_day_price: 0, sort_order: 0, status: "active" };
 
 /**
  * Floors are optional. With none, the venue is booked as a single unit.
@@ -278,6 +288,7 @@ const FLOOR_BLANK = { name: "", description: "", capacity: 0, half_day_price: 0,
  * carries its own capacity, pricing and independent availability calendar.
  */
 function FloorsCard() {
+  const { tr, lang } = useT();
   const [floors, setFloors] = useState(null);
   const [editing, setEditing] = useState(null); // FLOOR_BLANK shape (+ id when editing)
   const [busy, setBusy] = useState(false);
@@ -291,7 +302,7 @@ function FloorsCard() {
     if (!editing.name.trim()) return toast.error("Give the floor a name.");
     setBusy(true);
     try {
-      const payload = { ...editing, capacity: Number(editing.capacity) || 0, half_day_price: Number(editing.half_day_price) || 0, full_day_price: Number(editing.full_day_price) || 0, sort_order: Number(editing.sort_order) || 0 };
+      const payload = { ...editing, capacity: Number(editing.capacity) || 0, half_day_price: 0, morning_price: editing.morning_price === "" ? null : Number(editing.morning_price), evening_price: editing.evening_price === "" ? null : Number(editing.evening_price), full_day_price: Number(editing.full_day_price) || 0, sort_order: Number(editing.sort_order) || 0 };
       if (editing.id) await ownerUpdateFloor(editing.id, payload);
       else await ownerCreateFloor(payload);
       toast.success(editing.id ? "Floor updated." : "Floor added.");
@@ -325,10 +336,10 @@ function FloorsCard() {
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${floor.status === "active" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{floor.status}</span>
                   </div>
                   <div className="text-xs text-slate-400">
-                    {floor.description ? `${floor.description} · ` : ""}up to {floor.capacity || "—"} guests · half ৳{Number(floor.half_day_price).toLocaleString()} · full ৳{Number(floor.full_day_price).toLocaleString()}
+                    {floor.description ? `${floor.description} · ` : ""}{tr("Capacity")}: {floor.capacity || "—"} · {tr("Morning")} {floor.morning_price != null || Number(floor.half_day_price) > 0 ? `৳${Number(floor.morning_price ?? floor.half_day_price).toLocaleString()}` : tr("Centre rate")} · {tr("Evening")} {floor.evening_price != null || Number(floor.half_day_price) > 0 ? `৳${Number(floor.evening_price ?? floor.half_day_price).toLocaleString()}` : tr("Centre rate")} · {tr("Full Day")} ৳{Number(floor.full_day_price).toLocaleString()}
                   </div>
                 </div>
-                <button type="button" onClick={() => setEditing({ ...FLOOR_BLANK, ...floor })} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200">Edit</button>
+                <button type="button" onClick={() => setEditing({ ...FLOOR_BLANK, ...floor, morning_price: floor.morning_price ?? (Number(floor.half_day_price) > 0 ? floor.half_day_price : ""), evening_price: floor.evening_price ?? (Number(floor.half_day_price) > 0 ? floor.half_day_price : "") })} className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200">Edit</button>
                 <button type="button" onClick={() => remove(floor)} className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
               </div>
             ))}
@@ -341,8 +352,14 @@ function FloorsCard() {
             <L label="Description"><input className="input" value={editing.description || ""} onChange={(e) => setEditing({ ...editing, description: e.target.value })} placeholder="Optional" /></L>
             <L label="Capacity (guests)"><input type="number" className="input" value={editing.capacity} onChange={(e) => setEditing({ ...editing, capacity: e.target.value })} /></L>
             <L label="Display order"><input type="number" className="input" value={editing.sort_order} onChange={(e) => setEditing({ ...editing, sort_order: e.target.value })} /></L>
-            <L label="Half-day price (৳)"><input type="number" className="input" value={editing.half_day_price} onChange={(e) => setEditing({ ...editing, half_day_price: e.target.value })} /></L>
+            <L label="Morning price (৳)"><input type="number" min="0" step="0.01" placeholder="Use centre rate" className="input" value={editing.morning_price} onChange={(e) => setEditing({ ...editing, morning_price: e.target.value })} /></L>
+            <L label="Evening price (৳)"><input type="number" min="0" step="0.01" placeholder="Use centre rate" className="input" value={editing.evening_price} onChange={(e) => setEditing({ ...editing, evening_price: e.target.value })} /></L>
             <L label="Full-day price (৳)"><input type="number" className="input" value={editing.full_day_price} onChange={(e) => setEditing({ ...editing, full_day_price: e.target.value })} /></L>
+            <div className="sm:col-span-2"><SpecialDayPrices value={editing.special_prices} onChange={(value) => setEditing((f) => ({ ...f, special_prices: value }))} /></div>
+            <div className="space-y-3 sm:col-span-2" data-no-translate>
+              <label className="flex min-h-11 items-center gap-3 text-sm font-medium text-slate-700"><input type="checkbox" className="h-5 w-5 accent-emerald-600" checked={editing.bill_items == null} onChange={event => setEditing(f => ({ ...f, bill_items: event.target.checked ? null : [] }))} />{lang === 'bn' ? 'কেন্দ্রের সাধারণ খরচ এই ফ্লোরেও প্রযোজ্য' : 'Use centre costs for this floor'}</label>
+              {editing.bill_items != null && <BillItemsEditor value={editing.bill_items} onChange={(value) => setEditing(f => ({ ...f, bill_items: value }))} />}
+            </div>
             <L label="Status">
               <select className="input" value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>
                 <option value="active">Active (bookable)</option>

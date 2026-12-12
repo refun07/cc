@@ -2,7 +2,9 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, MapPin, CalendarDays, Clock, Users, Tag, ShieldCheck } from "lucide-react";
 import { taka, sessionLabel } from "../lib/format";
+import BillBreakdown from "./BillBreakdown";
 import { useT } from "../store/langStore";
+import LanguageSwitcher from "./LanguageSwitcher";
 
 /**
  * Final review of all booking info before money moves.
@@ -35,6 +37,7 @@ export default function BookingPreviewModal({
             role="dialog"
             aria-modal="true"
           >
+            <div className="flex justify-end px-6 pt-2"><LanguageSwitcher /></div>
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <div>
                 <h2 className="font-display text-xl font-bold text-slate-900">Confirm your booking</h2>
@@ -86,9 +89,7 @@ export default function BookingPreviewModal({
 
               {/* cost */}
               <div className="mt-3 space-y-1.5 rounded-2xl p-4 ring-1 ring-slate-200/70 text-sm">
-                <Line label="Venue" value={q.venue_amount} />
-                <Line label="Service charge" value={q.service_charge} />
-                <Line label="VAT" value={q.vat_amount} />
+                <BillBreakdown value={q} />
                 <div className="flex justify-between border-t border-slate-100 pt-1.5 text-base font-extrabold text-slate-900">
                   <span>Total</span><span>{taka(q.total_amount)}</span>
                 </div>

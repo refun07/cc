@@ -79,7 +79,7 @@ export default function AdminLayout() {
             <LanguageSwitcher tone="dark" />
             <NotificationBell dark={false} />
             <div className="hidden text-right md:block">
-              <div className="text-sm font-semibold text-slate-900">{user.name}</div>
+              <div data-no-translate className="text-sm font-semibold text-slate-900">{user.name}</div>
               <div className="text-[11px] text-slate-400">{user.phone}</div>
             </div>
             <span className="hidden h-9 w-9 place-items-center rounded-full bg-brand-600 text-sm font-bold text-white sm:grid">

@@ -6,6 +6,7 @@ import { useAuthStore } from "../../store/authStore";
 import { toast } from "../../store/toastStore";
 import { PageHead, Card, Badge, Loading } from "./ui";
 import NidProfile from "../../components/NidProfile";
+import LanguageSwitcher from "../../components/LanguageSwitcher";
 
 const ROLES = ["", "customer", "owner", "caretaker", "area_admin", "admin", "waste_partner"];
 const COORDINATOR_PERMISSIONS = [
@@ -77,7 +78,7 @@ export default function AdminUsers() {
         </button>
       </PageHead>
       <div className="mb-4 flex flex-wrap gap-2">
-        {identityUser && <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4"><div role="dialog" aria-modal="true" aria-label="NID profile" className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-5"><div className="mb-4 flex items-center justify-between gap-3"><strong>{identityUser.name}</strong><button type="button" aria-label="Close" onClick={() => setIdentityUser(null)} className="grid h-11 w-11 place-items-center"><X className="h-5 w-5" /></button></div><NidProfile key={identityUser.id} userId={identityUser.id} onSaved={load} /></div></div>}
+        {identityUser && <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4"><div role="dialog" aria-modal="true" aria-label="NID profile" className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-5"><div className="mb-3 flex justify-end"><LanguageSwitcher /></div><div className="mb-4 flex items-center justify-between gap-3"><strong data-no-translate className="min-w-0 break-words">{identityUser.name}</strong><button type="button" aria-label="Close" onClick={() => setIdentityUser(null)} className="grid h-11 w-11 shrink-0 place-items-center"><X className="h-5 w-5" /></button></div><NidProfile key={identityUser.id} userId={identityUser.id} onSaved={load} /></div></div>}
         {ROLES.map((r) => (
           <button key={r || "all"} onClick={() => setRole(r)}
             className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize transition ${role === r ? "bg-brand-600 text-white" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}>
@@ -94,14 +95,14 @@ export default function AdminUsers() {
           {rows.map((u) => {
             const vendor = u.role === "owner" || u.role === "waste_partner";
             return (
-              <div key={u.id} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+              <div key={u.id} className="flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
                     <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${ROLE_AVATAR[u.role] || "from-slate-400 to-slate-600"} text-base font-bold text-white`}>
                       {u.name[0]?.toUpperCase()}
                     </span>
                     <div className="min-w-0">
-                      <div className="truncate font-bold text-slate-900">{u.name}</div>
+                      <div data-no-translate className="truncate font-bold text-slate-900">{u.name}</div>
                       <span className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${ROLE_STYLE[u.role] || "bg-slate-100 text-slate-600"}`}>
                         {u.role.replaceAll("_", " ")}
                       </span>
@@ -192,7 +193,8 @@ function UserModal({ open, editing, areas, centres, onClose, onSaved }) {
 
   return (
     <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/60 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={submit} className="max-h-[95dvh] w-full max-w-xl overflow-y-auto rounded-lg bg-white p-6 shadow-2xl">
+      <form onSubmit={submit} role="dialog" aria-modal="true" aria-label={editing ? "Edit user access" : "Create user"} className="max-h-[95dvh] w-full max-w-xl overflow-y-auto rounded-lg bg-white p-6 shadow-2xl">
+        <div className="mb-3 flex justify-end"><LanguageSwitcher /></div>
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-xl font-bold text-slate-900">{editing ? "Edit user access" : "Create user"}</h2>
           <button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-lg text-slate-400 hover:bg-slate-100" aria-label="Close">

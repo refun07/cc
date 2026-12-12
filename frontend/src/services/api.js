@@ -130,7 +130,7 @@ export const ownerWastePartners = () => api.get("/owner/waste-partners").then((r
 export const ownerAssignWaste = (id, payload) => api.post(`/owner/waste/${id}/assign`, payload).then((r) => r.data);
 export const ownerAdjustStock = (id, payload) => api.post(`/owner/inventory/${id}/adjust`, payload).then((r) => r.data);
 export const ownerStockMovements = (id) => api.get(`/owner/inventory/${id}/movements`).then((r) => r.data.data);
-export const ownerInventorySystem = () => api.get("/owner/inventory-system").then((r) => r.data);
+export const ownerInventorySystem = (params = {}) => api.get("/owner/inventory-system", { params }).then((r) => r.data);
 export const ownerInventoryTaxonomy = () => api.get("/owner/inventory-taxonomy").then((r) => r.data);
 export const ownerAddTaxonomy = (type, name) => api.post("/owner/inventory-taxonomy", { type, name }).then((r) => r.data.data);
 export const ownerRenameTaxonomy = (type, name, new_name) => api.patch("/owner/inventory-taxonomy", { type, name, new_name }).then((r) => r.data.data);
@@ -190,7 +190,9 @@ export const ownerGeneratePayroll = (month) => api.post("/owner/payroll/generate
 export const ownerUpdatePayroll = (id, payload) => api.patch(`/owner/payroll/${id}`, payload).then((r) => r.data.data);
 export const ownerPayPayroll = (id, payment_method) => api.post(`/owner/payroll/${id}/pay`, { payment_method }).then((r) => r.data);
 export const ownerDisburseAll = (month, payment_method) => api.post("/owner/payroll/disburse-all", { month, payment_method }).then((r) => r.data);
-export const ownerAccounting = () => api.get("/owner/accounting").then((r) => r.data);
+export const ownerAccounting = (params = {}) => api.get("/owner/accounting", { params }).then((r) => r.data);
+export const ownerSettlementOptions = () => api.get("/owner/settlements").then((r) => r.data.data);
+export const ownerRequestSettlement = (centreId) => api.post("/owner/settlements", { centre_id: centreId }).then((r) => r.data);
 export const ownerAddLedgerEntry = (payload) => api.post("/owner/ledger", payload).then((r) => r.data.data);
 export const ownerAddLedgerEntries = (entries) => api.post("/owner/ledger/bulk", { entries }).then((r) => r.data);
 export const ownerDeleteLedgerEntry = (id) => api.delete(`/owner/ledger/${id}`).then((r) => r.data);
@@ -230,6 +232,7 @@ export const adminSetUserStatus = (id, status) => api.patch(`/admin/users/${id}/
 export const adminImpersonate = (id) => api.post(`/admin/users/${id}/impersonate`).then((r) => r.data);
 export const adminCreateBooking = (payload) => api.post("/admin/bookings", payload).then((r) => r.data.data);
 export const adminReports = (params = {}) => api.get("/admin/reports", { params }).then((r) => r.data);
+export const adminPrintExport = (type, params = {}) => api.get(`/admin/export/${type}`, { params: { ...params, format: "print" } }).then((r) => r.data);
 export const adminExport = async (type, params = {}) => {
   const res = await api.get(`/admin/export/${type}`, { params, responseType: "blob" });
   const url = URL.createObjectURL(res.data);
@@ -271,8 +274,8 @@ export const adminUpdateSettlement = (id, payload) => api.patch(`/admin/settleme
 
 // ---- Zero Waste Partner ----
 export const partnerDashboard = () => api.get("/partner/dashboard").then((r) => r.data);
-export const partnerPickups = (scope = "active") =>
-  api.get("/partner/pickups", { params: { scope } }).then((r) => r.data.data);
+export const partnerPickups = (scope = "active", params = {}) =>
+  api.get("/partner/pickups", { params: { ...params, scope } }).then((r) => r.data.data);
 export const partnerClaimPickup = (id, payload) =>
   api.post(`/partner/pickups/${id}/claim`, payload).then((r) => r.data.data);
 export const partnerUpdatePickup = (id, payload) =>
@@ -284,6 +287,11 @@ export const partnerUploadProof = (file) => {
 
 export const getCentres = (params) =>
   api.get("/centres", { params }).then((r) => r.data.data);
+
+export const getCentreAreas = () => api.get("/centre-areas").then((r) => r.data.data);
+export const myRefundApplications = () => api.get('/customer/refund-applications').then(r => r.data.data);
+export const generateRefundApplication = (bookingNo, data) => api.post(`/customer/bookings/${bookingNo}/refund-application`, data).then(r => r.data.data);
+export const adminRefundApplications = (params) => api.get('/admin/refund-applications', { params }).then(r => r.data.data);
 
 export const getCentre = (slug) =>
   api.get(`/centres/${slug}`).then((r) => r.data.data);
@@ -305,6 +313,17 @@ export const initiatePayment = (payload) =>
 
 export const paymentAvailability = () =>
   api.get("/payments/availability").then((r) => r.data.online_available);
+
+export const paymentAvailabilityDetails = () =>
+  api.get("/payments/availability").then((r) => r.data);
+
+export const recordOperationalCash = (payload) => api.post("/operations/payments/cash", payload).then((r) => r.data.data);
+export const recordOperationalOffline = (payload) => api.post("/operations/payments/offline", payload).then((r) => r.data.data);
+export const paymentHistory = (bookingNo) => api.get(`/bookings/${encodeURIComponent(bookingNo)}/payment-history`).then((r) => r.data.data);
+export const paymentSlip = (id) => api.get(`/payments/receipts/${id}/proof`, { responseType: "blob" }).then((r) => r.data);
+export const areaCreateBooking = (payload) => api.post("/area/bookings", payload).then((r) => r.data.data);
+export const uploadMyProfilePhoto = (file) => { const data = new FormData(); data.append("file", file); return api.post("/auth/profile/photo", data).then((r) => r.data.user); };
+export const getMyProfilePhoto = () => api.get("/auth/profile/photo", { responseType: "blob" }).then((r) => r.data);
 
 export const recordOfflinePayment = (payload) =>
   api.post("/owner/payments/offline", payload).then((r) => r.data.data);

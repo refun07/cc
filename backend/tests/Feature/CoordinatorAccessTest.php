@@ -56,7 +56,7 @@ class CoordinatorAccessTest extends TestCase
             'centre_slug' => $outside->slug, 'customer_name' => 'Test Customer',
             'customer_phone' => '01911111111', 'event_date' => $date,
             'session_type' => 'half_day_morning', 'guest_count' => 20,
-            'mark_paid' => true, 'payment_method' => 'Cash',
+            'mark_paid' => false, 'payment_method' => 'Cash',
         ];
         $this->withToken($token)->postJson('/api/coordinator/bookings', $create)->assertForbidden();
         $bookingNo = $this->withToken($token)->postJson('/api/coordinator/bookings', [

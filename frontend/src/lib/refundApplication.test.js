@@ -23,8 +23,16 @@ test("downloadable application contains booking details and safely escapes custo
   const html = refundApplicationHtml({ ...booking, customer_name: '<img src=x onerror="alert(1)">' });
   assert.match(html, /ICCMS-123/);
   assert.match(html, /Basabo Community Center/);
-  assert.match(html, /name="reason"/);
-  assert.match(html, /name="refund_details"/);
+  assert.match(html, /কারণ:/);
+  assert.match(html, /মেয়র\/প্রশাসক/);
+  assert.match(html, /নগর ভবন/);
+  assert.match(html, /@page/);
   assert.doesNotMatch(html, /<img src=x/);
   assert.match(html, /&lt;img src=x/);
+});
+
+test('generated records print their saved snapshot and account details without inventing cancellation', () => {
+  const html = refundApplicationHtml({snapshot:{...booking, application_date:'2026-12-09'}, reason:'QA <test>', refund_method:'bKash', account_number:'01900000000'});
+  assert.match(html,/01900000000/);assert.match(html,/QA &lt;test&gt;/);assert.match(html,/2026-12-09/);
+  assert.match(html,/অনুমোদন বা টাকা ফেরত দেওয়া নয়/);
 });

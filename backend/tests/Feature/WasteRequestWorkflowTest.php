@@ -61,7 +61,11 @@ class WasteRequestWorkflowTest extends TestCase
         $this->withToken($area->api_token)->getJson('/api/waste-delays')->assertOk()->assertJsonPath('data.overdue_count', 0)->assertJsonPath('data.collected_late_count', 1);
         $this->assertDatabaseHas('app_notifications', ['user_id' => $area->id, 'title' => 'Waste collection confirmed']);
         $this->assertDatabaseHas('app_notifications', ['user_id' => $city->id, 'title' => 'Waste collection confirmed']);
+        $this->getJson('/api/homepage')->assertOk()->assertJsonPath('data.stats.3.value', 0);
         $this->withToken($partner->api_token)->patchJson("/api/partner/pickups/$id/status", ['status' => 'recycled'])->assertOk();
+        $this->getJson('/api/homepage')->assertOk()->assertJsonPath('data.stats.3.value', 20);
+        $this->withToken($partner->api_token)->patchJson("/api/partner/pickups/$id/status", ['status' => 'recycled'])->assertUnprocessable();
+        $this->getJson('/api/homepage')->assertOk()->assertJsonPath('data.stats.3.value', 20);
     }
 
     public function test_unassigned_and_unprivileged_users_cannot_access_workflow(): void

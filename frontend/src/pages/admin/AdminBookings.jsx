@@ -5,6 +5,7 @@ import { taka, sessionLabel } from "../../lib/format";
 import { PageHead, Card, Badge, Loading } from "./ui";
 import NoteModal from "../../components/NoteModal";
 import AdminBookingModal from "./AdminBookingModal";
+import CashCollectionButton from "../../components/CashCollectionButton";
 
 const FILTERS = ["", "pending_review", "payment_pending", "confirmed", "cancelled", "completed"];
 
@@ -83,13 +84,14 @@ export default function AdminBookings() {
                     <span className="inline-flex items-center gap-1.5"><Users className="h-4 w-4 text-slate-400" /> {b.guest_count}</span>
                   </div>
 
-                  <div className="mt-auto flex items-end justify-between border-t border-slate-100 pt-3">
+                  <div className="mt-auto flex flex-wrap items-end justify-between gap-2 border-t border-slate-100 pt-3">
                     <div>
                       <div className="text-lg font-extrabold tabular-nums text-slate-900">{taka(b.total_amount)}</div>
                       {b.due_amount > 0
                         ? <div className="text-xs font-semibold text-amber-600">Paid {taka(b.paid_amount)} · Due {taka(b.due_amount)}</div>
                         : <div className="text-xs font-semibold text-emerald-600">Fully paid</div>}
                     </div>
+                    <CashCollectionButton booking={b} onRecorded={load} />
                     <button onClick={() => setNoteFor(b)} title={b.notes || "Add note"}
                       className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${b.notes ? "bg-amber-100 text-amber-700" : "bg-slate-50 text-slate-500 hover:bg-slate-100"}`}>
                       <StickyNote className="h-3.5 w-3.5" /> {b.notes ? "View" : "Note"}

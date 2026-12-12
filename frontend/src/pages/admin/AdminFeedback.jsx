@@ -70,7 +70,7 @@ export default function AdminFeedback() {
             <div className="flex min-w-0 items-start gap-3">
               <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-base font-semibold text-brand-700">{Array.from(name)[0]}</span>
               <div className="min-w-0">
-                <h3 className="break-words text-base font-semibold leading-6 text-slate-900">{name}</h3>
+                <h3 data-no-translate className="break-words text-base font-semibold leading-6 text-slate-900">{name}</h3>
                 {item.user?.phone && <p className="mt-1 flex items-center gap-1.5 text-sm text-slate-500"><Phone aria-hidden="true" className="h-3.5 w-3.5 shrink-0" /><span className="break-all tabular-nums">{item.user.phone}</span></p>}
               </div>
             </div>
@@ -82,7 +82,7 @@ export default function AdminFeedback() {
               {validDate && <time dateTime={date.toISOString()} className="inline-flex items-center gap-1.5 text-xs text-slate-500"><CalendarDays aria-hidden="true" className="h-3.5 w-3.5" />{date.toLocaleDateString(locale, { day:"numeric", month:"short", year:"numeric" })}</time>}
             </div>
           </div>
-          {item.comment && <p className="mt-4 max-w-4xl whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 sm:pl-[52px]">{item.comment}</p>}
+          {item.comment && <p data-no-translate className="mt-4 max-w-4xl whitespace-pre-wrap break-words text-sm leading-6 text-slate-700 sm:pl-[52px]">{item.comment}</p>}
           {item.booking && <div className="mt-3 sm:pl-[52px]"><Link to={`/booking/${encodeURIComponent(item.booking.booking_no)}`} className="inline-flex min-h-11 max-w-full items-center gap-2 rounded-md text-sm font-medium text-brand-700 underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"><span className="min-w-0 break-all">{tr("Booking", "বুকিং")}: {item.booking.booking_no}</span><ArrowUpRight aria-hidden="true" className="h-4 w-4 shrink-0" /></Link></div>}
         </article>;
       })}</div>}

@@ -11,10 +11,14 @@ import { taka, sessionLabel } from "../../lib/format";
 import { Badge } from "../admin/ui";
 import { toast } from "../../store/toastStore";
 import Invoice from "../../components/Invoice";
+import { openInvoicePreview } from "../../lib/reportPrint";
+import PaymentEvidenceFields from "../../components/PaymentEvidenceFields";
+import PaymentHistory from "../../components/PaymentHistory";
+import { offlinePaymentPayload, paymentEvidenceError } from "../../lib/paymentEvidence";
 
 const PAY_METHODS = [
   { id: "Bank Transfer", color: "#475569" },
-  { id: "Cash", color: "#0F172A" },
+  { id: "bKash", color: "#be185d" },
 ];
 
 export default function OwnerBookingDetailModal({ booking, centre, onClose, onUpdated }) {
@@ -22,8 +26,11 @@ export default function OwnerBookingDetailModal({ booking, centre, onClose, onUp
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
-  const [payMethod, setPayMethod] = useState("Cash");
+  const [payMethod, setPayMethod] = useState("Bank Transfer");
   const [payAmount, setPayAmount] = useState("");
+  const [payReference, setPayReference] = useState("");
+  const [payProof, setPayProof] = useState(null);
+  const [proofPreparing, setProofPreparing] = useState(false);
   const [collecting, setCollecting] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundAmount, setRefundAmount] = useState("");
@@ -140,6 +147,8 @@ export default function OwnerBookingDetailModal({ booking, centre, onClose, onUp
   };
 
   const collectPayment = async () => {
+    if (proofPreparing || collecting) return;
+    if (!payReference.trim()) return toast.error("Enter the bank slip or transaction reference.");
     const custom = Number(payAmount);
     if (payAmount !== "" && (!Number.isFinite(custom) || custom <= 0 || custom > Number(booking.due_amount))) {
       return toast.error("Payment must be greater than zero and cannot exceed the amount due.");
@@ -147,34 +156,31 @@ export default function OwnerBookingDetailModal({ booking, centre, onClose, onUp
     const useCustom = payAmount !== "" && custom > 0 && custom < Number(booking.due_amount);
     setCollecting(true);
     try {
-      const res = await recordOfflinePayment({
+      const res = await recordOfflinePayment(offlinePaymentPayload({
         booking_no: booking.booking_no,
         payment_method: payMethod,
         request_key: collectionKey,
+        external_reference: payReference.trim(),
         ...(useCustom ? { custom_payment_amount: custom } : {}),
-      });
+      }, payProof));
       onUpdated(res);
       setCollectionKey(crypto.randomUUID());
       setPayOpen(false);
       setPayAmount("");
+      setPayReference("");setPayProof(null);
       toast.success(`Payment of ${payMethod} recorded.`);
     } catch (e) {
-      toast.error(e.response?.data?.message || "Could not record payment.");
+      toast.error(paymentEvidenceError(e));
     } finally {
       setCollecting(false);
     }
   };
 
-  const printInvoice = () => {
+  const printInvoice = async () => {
     const html = invoiceRef.current?.innerHTML;
     if (!html) return;
-    const w = window.open("", "_blank", "width=800,height=900");
-    w.document.write(`<!doctype html><html><head><title>Invoice ${booking.booking_no}</title>
-      <script src="https://cdn.tailwindcss.com"></script>
-      <style>@media print{.no-print{display:none}} body{font-family:ui-sans-serif,system-ui,sans-serif}</style>
-      </head><body class="p-8">${html}
-      <script>window.onload=()=>{window.print()}</script></body></html>`);
-    w.document.close();
+    try { await openInvoicePreview(`Invoice ${booking.booking_no}`, html); }
+    catch (error) { toast.error(error.message); }
   };
 
   const mixed = new Set((booking.booking_dates || []).map((s) => s.session_type)).size > 1;
@@ -322,7 +328,10 @@ export default function OwnerBookingDetailModal({ booking, centre, onClose, onUp
                           <input type="number" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder={String(booking.due_amount)} className="input mt-1 w-full" />
                         </label>
                         <div className="mt-3 flex gap-2">
-                          <button onClick={collectPayment} disabled={collecting} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
+                          <div className="min-w-0 flex-1"><PaymentEvidenceFields method={payMethod} reference={payReference} onReference={setPayReference} proof={payProof} onProof={setPayProof} disabled={collecting} onPreparing={setProofPreparing} /></div>
+                        </div>
+                        <div className="mt-3 flex gap-2">
+                          <button onClick={collectPayment} disabled={collecting || proofPreparing} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
                             <CheckCircle2 className="h-4 w-4" /> {collecting ? "Recording…" : "Record payment"}
                           </button>
                           <button onClick={() => setPayOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600">Cancel</button>
@@ -369,6 +378,7 @@ export default function OwnerBookingDetailModal({ booking, centre, onClose, onUp
                     <span>Last payment</span> · {booking.payment.payment_method} · <span className="font-mono">{booking.payment.transaction_id}</span>
                   </div>
                 )}
+                <PaymentHistory bookingNo={booking.booking_no} refreshKey={booking.paid_amount} />
 
                 {/* Attachments */}
                 <div className="rounded-2xl border border-slate-200 p-4">

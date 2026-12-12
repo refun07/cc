@@ -16,8 +16,12 @@ class CentreFloor extends Model
     protected $casts = [
         'capacity' => 'integer',
         'half_day_price' => 'decimal:2',
+        'morning_price' => 'decimal:2',
+        'evening_price' => 'decimal:2',
         'full_day_price' => 'decimal:2',
         'sort_order' => 'integer',
+        'special_prices' => 'array',
+        'bill_items' => 'array',
     ];
 
     public function centre()

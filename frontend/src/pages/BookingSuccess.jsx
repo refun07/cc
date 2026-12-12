@@ -3,11 +3,13 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Wallet, CheckCircle2, Pencil, Printer } from "lucide-react";
 import { getBooking, cancelBooking, initiatePayment, paymentAvailability, updateBookingDetails } from "../services/api";
 import { taka, sessionLabel } from "../lib/format";
+import BillBreakdown from "../components/BillBreakdown";
 import { toast } from "../store/toastStore";
 import BookingSoftwareFeedback from "../components/BookingSoftwareFeedback";
 import Invoice from "../components/Invoice";
 import BookingLoadError from "../components/BookingLoadError";
 import { nextBookingPayment } from "../lib/bookingPayment";
+import { openInvoicePreview } from "../lib/reportPrint";
 
 const STATUS_STYLES = {
   confirmed: "bg-emerald-100 text-emerald-700",
@@ -110,17 +112,11 @@ export default function BookingSuccess() {
     }
   };
 
-  const printInvoice = () => {
+  const printInvoice = async () => {
     const html = invoiceRef.current?.innerHTML;
     if (!html) return;
-    const printWindow = window.open("", "_blank", "width=800,height=900");
-    if (!printWindow) { toast.error("Allow pop-ups to print your invoice."); return; }
-    const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')]
-      .map((node) => node.outerHTML).join("");
-    printWindow.document.write(`<!doctype html><html><head><title>Invoice ${booking.booking_no}</title>
-      ${styles}<style>@media print{.no-print{display:none}} body{font-family:ui-sans-serif,system-ui,sans-serif}</style>
-      </head><body class="p-8">${html}<script>window.onload=()=>{window.print()}</script></body></html>`);
-    printWindow.document.close();
+    try { await openInvoicePreview(`Invoice ${booking.booking_no}`, html); }
+    catch (error) { toast.error(error.message); }
   };
 
   // Once a booking is confirmed/paid by the centre or admin it is locked in and
@@ -233,10 +229,8 @@ export default function BookingSuccess() {
         )}
 
         <div className="mt-5 border-t border-slate-100 pt-4 text-sm space-y-1.5">
-          <Row label="Venue" value={booking.venue_amount} />
+          <BillBreakdown value={booking} />
           {Number(booking.food_amount) > 0 && <Row label="Food" value={booking.food_amount} />}
-          <Row label="Service charge" value={booking.service_charge} />
-          <Row label="VAT" value={booking.vat_amount} />
           <div className="flex justify-between font-bold text-slate-900 pt-1.5 border-t border-slate-100">
             <span>Total</span>
             <span>{taka(booking.total_amount)}</span>

@@ -16,8 +16,8 @@ use Illuminate\Validation\ValidationException;
 class BookingService
 {
     // Marketplace-wide settings (would live in DB commission_rules in full build)
-    const SERVICE_CHARGE_RATE = 0.05; // 5%
-    const VAT_RATE = 0.075;           // 7.5%
+    const SERVICE_CHARGE_RATE = 0;    // No commission until explicitly configured
+    const VAT_RATE = 0.15;            // 15%
     const ADVANCE_RATE = 0.30;        // 30% advance to confirm a booking
 
     /**
@@ -52,14 +52,9 @@ class BookingService
         // A floor overrides the venue's capacity and pricing; falling back to the
         // centre's values when the floor leaves them unset.
         $this->assertGuestCapacity($centre, $guestCount, $floor);
-        $fullDayPrice = (float) ($floor && $floor->full_day_price > 0 ? $floor->full_day_price : $centre->full_day_price);
-        $halfDayPrice = (float) ($floor && $floor->half_day_price > 0 ? $floor->half_day_price : $centre->half_day_price);
-
         $schedule = count($bookingDates) ? $bookingDates : [['session_type' => $sessionType]];
         $dateCount = count($schedule);
-        $venue = collect($schedule)->sum(fn ($row) => ($row['session_type'] ?? $sessionType) === 'full_day'
-            ? $fullDayPrice
-            : $halfDayPrice);
+        $venue = collect($schedule)->sum(fn ($row) => $centre->sessionPrice($row['session_type'] ?? $sessionType, $floor, $row['date'] ?? null));
 
         $foodLines = [];
         $foodAmount = 0.0;
@@ -87,8 +82,10 @@ class BookingService
         $subtotal = $venue + $foodAmount;
         $commissionRate = (float) ($centre->commission_rate ?? (self::SERVICE_CHARGE_RATE * 100));
         $serviceCharge = round($subtotal * $commissionRate / 100, 2);
-        $vat = round(($subtotal + $serviceCharge) * self::VAT_RATE, 2);
-        $beforeAdjustment = round($subtotal + $serviceCharge + $vat, 2);
+        $vat = round($venue * self::VAT_RATE, 2);
+        $items = $floor?->bill_items ?? $centre->bill_items ?? [];
+        $additionalCharges = collect($schedule)->sum(fn ($row) => \App\Support\BillBreakdown::additionalAmount($items, $row['session_type'] ?? $sessionType));
+        $beforeAdjustment = round($subtotal + $additionalCharges + $serviceCharge + $vat, 2);
         $adjustmentAmount = round($adjustmentAmount, 2);
         $total = round($beforeAdjustment + $adjustmentAmount, 2);
         if ($total < 0) {
@@ -96,9 +93,25 @@ class BookingService
                 'adjustment_amount' => 'The discount cannot be greater than the booking total.',
             ]);
         }
+        if ($total > 9999999999.99) throw ValidationException::withMessages(['total_amount' => 'The combined charges exceed the supported booking total.']);
+
+        $breakdown = [];
+        $allocatedVat = 0; $allocatedFee = 0;
+        foreach ($schedule as $index => $row) {
+            $session = $row['session_type'] ?? $sessionType;
+            $rate = $centre->sessionPrice($session, $floor, $row['date'] ?? null);
+            $weight = $venue > 0 ? $rate / $venue : 1 / $dateCount;
+            $vatCents = $index === $dateCount - 1 ? (int) round($vat * 100) - $allocatedVat : (int) round($weight * $vat * 100);
+            $feeCents = $index === $dateCount - 1 ? (int) round($serviceCharge * 100) - $allocatedFee : (int) round($weight * $serviceCharge * 100);
+            $allocatedVat += $vatCents; $allocatedFee += $feeCents;
+            $breakdown[] = ['date' => $row['date'] ?? null, 'session_type' => $session,
+                'lines' => \App\Support\BillBreakdown::lines($items, $session, $rate, $vatCents / 100, $feeCents / 100)];
+        }
 
         return [
+            'bill_breakdown' => $breakdown,
             'venue_amount' => round($venue, 2),
+            'additional_charges' => round($additionalCharges, 2),
             'food_amount' => round($foodAmount, 2),
             'service_charge' => $serviceCharge,
             'vat_amount' => $vat,
@@ -187,6 +200,7 @@ class BookingService
                 'decorator_name' => $decorator['name'] ?? null,
                 'decorator_phone' => $decorator['phone'] ?? null,
                 'venue_amount' => $quote['venue_amount'],
+                'bill_breakdown' => $quote['bill_breakdown'],
                 'food_amount' => $quote['food_amount'],
                 'service_charge' => $quote['service_charge'],
                 'vat_amount' => $quote['vat_amount'],
@@ -282,26 +296,29 @@ class BookingService
 
         // Booking dates are authoritative; availability rows can be missing in older data.
         $alreadyBooked = Booking::where('centre_id', $centreId)
-            ->where('centre_floor_id', $floorId)
+            ->when($floorId !== null, fn ($query) => $query->where(fn ($unit) => $unit
+                ->where('centre_floor_id', $floorId)->orWhereNull('centre_floor_id')))
             ->whereNotIn('status', ['cancelled', 'refunded'])
-            ->whereHas('bookingDates', fn ($query) => $query
-                ->whereDate('date', $date)
-                ->whereIn('session_type', $conflictingSessions))
+            ->where(fn ($query) => $query
+                ->whereHas('bookingDates', fn ($dates) => $dates->whereDate('date', $date)->whereIn('session_type', $conflictingSessions))
+                ->orWhere(fn ($legacy) => $legacy->whereDoesntHave('bookingDates')
+                    ->whereDate('event_date', $date)->whereIn('session_type', $conflictingSessions)))
             ->exists();
         if ($alreadyBooked) {
             return false;
         }
 
         $query = AvailabilitySlot::where('centre_id', $centreId)
-            ->where('centre_floor_id', $floorId)   // null = whole-venue booking
+            ->when($floorId !== null, fn ($query) => $query->where(fn ($unit) => $unit
+                ->where('centre_floor_id', $floorId)->orWhereNull('centre_floor_id')))
             ->whereDate('date', $date);
         if ($lock) {
             $query->lockForUpdate();
         }
-        $slots = $query->get()->keyBy('session_type');
+        $slots = $query->get();
 
-        $taken = fn (string $s) => isset($slots[$s])
-            && in_array($slots[$s]->status, ['booked', 'blocked'], true);
+        $taken = fn (string $s) => $slots->contains(fn ($slot) => $slot->session_type === $s
+            && in_array($slot->status, ['booked', 'blocked'], true));
 
         if ($sessionType === 'full_day') {
             return ! $taken('full_day')
@@ -322,18 +339,29 @@ class BookingService
     }
 
     /**
-     * Record a payment (advance or full) against a booking and confirm it.
+     * Record a collection; automatic confirmation requires the full balance.
      */
-    public function applyPayment(Booking $booking, string $method, string $type, ?float $customAmount = null, ?string $requestKey = null): Payment
+    public function applyPayment(Booking $booking, string $method, string $type, ?float $customAmount = null, ?string $requestKey = null, array $trace = []): Payment
     {
-        return DB::transaction(function () use ($booking, $method, $type, $customAmount, $requestKey) {
+        $proofPath = null;
+        try {
+        return DB::transaction(function () use ($booking, $method, $type, $customAmount, $requestKey, $trace, &$proofPath) {
             $booking = Booking::whereKey($booking->id)->lockForUpdate()->firstOrFail();
+            $trace['reference_key'] = \App\Support\OfflinePaymentTrace::referenceKey($method, $trace['external_reference'] ?? null);
+            $proof = $trace['proof'] ?? null;
+            if ($proof) $trace['proof_sha256'] = hash_file('sha256', $proof->getRealPath());
             $key = $requestKey ? 'offline-request:'.$booking->id.':'.$requestKey : null;
             if ($key && ($receipt = \App\Models\PaymentReceipt::where('source_key', $key)->first())) {
                 if ($receipt->payment_method !== $method || ($customAmount !== null && round((float) $receipt->amount, 2) !== round($customAmount, 2))) {
                     throw ValidationException::withMessages(['request_key' => 'This payment reference was already used for another payment.']);
                 }
+                if (($receipt->reference_key ?? null) !== $trace['reference_key'] || ($proof && $receipt->proof_sha256 !== $trace['proof_sha256'])) {
+                    throw ValidationException::withMessages(['request_key' => 'This request already recorded different payment evidence.']);
+                }
                 return Payment::findOrFail($receipt->payment_id);
+            }
+            if ($trace['reference_key'] && \App\Models\PaymentReceipt::where('reference_key', $trace['reference_key'])->exists()) {
+                throw ValidationException::withMessages(['external_reference' => 'This transaction reference has already been recorded.']);
             }
             if (in_array($booking->status, ['cancelled', 'completed', 'refunded'], true)
                 || $booking->payment?->payment_method === 'ekPay') {
@@ -362,22 +390,38 @@ class BookingService
                     'transaction_id' => 'TXN-'.strtoupper(Str::random(10)),
                     'amount' => $gross,
                     'status' => 'paid',
-                    'gateway_response' => ['offline' => true, 'method' => $method, 'type' => $customAmount !== null ? 'custom' : $type, 'last_amount' => $amount],
+                    'gateway_response' => ['offline' => true, 'method' => $method, 'type' => $customAmount !== null ? 'custom' : $type, 'last_amount' => $amount, 'external_reference' => $trace['external_reference'] ?? null],
                     'paid_at' => now(),
                 ]
             );
-            PaymentReceipts::record($booking, $payment, $amount, $key ?? 'offline:'.$payment->transaction_id, 'offline');
+            if ($proof) {
+                $proofPath = $proof->store('payment-proofs', 'local');
+                if (!$proofPath) throw new \RuntimeException('Payment evidence could not be stored.');
+                $trace['proof_path'] = $proofPath;
+                $trace['proof_mime'] = $proof->getMimeType();
+                $trace['proof_name'] = preg_replace('/[^\pL\pN ._-]/u', '_', mb_substr(basename($proof->getClientOriginalName()), 0, 200));
+            }
+            PaymentReceipts::record($booking, $payment, $amount, $key ?? 'offline:'.$payment->transaction_id, 'offline', $trace);
 
             $dueAfter = max(round((float) $booking->total_amount - $paid, 2), 0);
             $booking->update([
                 'paid_amount' => $paid,
                 'due_amount' => $dueAfter,
                 'payment_option' => $dueAfter > 0 ? 'advance' : 'full',
-                'status' => 'confirmed',
+                'status' => $dueAfter > 0 ? 'payment_pending' : 'confirmed',
             ]);
 
             return $payment;
         });
+        } catch (\Throwable $error) {
+            if ($proofPath) \Illuminate\Support\Facades\Storage::disk('local')->delete($proofPath);
+            if ($error instanceof \Illuminate\Database\QueryException
+                && (str_contains($error->getMessage(), 'payment_receipts_reference_key_unique')
+                    || str_contains($error->getMessage(), 'UNIQUE constraint failed: payment_receipts.reference_key'))) {
+                throw ValidationException::withMessages(['external_reference' => 'This transaction reference has already been recorded.']);
+            }
+            throw $error;
+        }
     }
 
     /**

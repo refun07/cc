@@ -1,0 +1,7 @@
+import React,{useState}from'react';import{createRoot}from'react-dom/client';
+import DecoratorEstimate from '../src/components/DecoratorEstimate';import BillItemsEditor from '../src/components/BillItemsEditor';import{useLangStore}from'../src/store/langStore';import '../src/index.css';
+if(!import.meta.env.DEV)throw Error('Development-only fixture');
+useLangStore.persist.setOptions({name:'qa:decorator-estimate-language'});useLangStore.getState().setLang('bn');
+const initial=[['Chairs and tables','চেয়ার ও টেবিল',15000],['Cleaning','পরিচ্ছন্নতা বিল',2000],['Service','খানসামা বিল',7200],['Event costs','ইভেন্ট বিল',10000]].map(([label,label_bn,amount])=>({label,label_bn,amounts:{half_day_morning:amount,half_day_evening:amount,full_day:amount*2}}));
+function Fixture(){const[items,setItems]=useState(initial),[editing,setEditing]=useState(false);return <main className="mx-auto max-w-lg bg-white p-4"><div className="mb-4 flex min-h-11 items-center gap-4"><button onClick={()=>useLangStore.getState().setLang('bn')}>বাংলা</button><button onClick={()=>useLangStore.getState().setLang('en')}>English</button><button onClick={()=>setEditing(!editing)}>Edit estimates</button></div><h1 className="mb-4 font-semibold">Synthetic decorator QA</h1>{editing?<BillItemsEditor estimate value={items} onChange={setItems}/>:<DecoratorEstimate items={items}/>}</main>;}
+createRoot(document.getElementById('root')).render(<Fixture/>);

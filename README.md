@@ -47,12 +47,20 @@ DSCC administrators, community-centre owners, and zero-waste collection partners
 - `Checkout` — contact details, local payment methods, review summary, submit
 - `BookingSuccess` — confirmation with booking number, breakdown & transaction id
 - `/admin` — platform dashboard, centre moderation, bookings, users, and payments
-- `/admin/settlements` — generate, approve, hold, and record auditable centre payouts
+- `/admin/settlements` — receive centre requests, approve or hold them, and record auditable payouts
 - `/owner` — centre operations, calendar, inventory, HRM, expenses, waste, and reports
 - `/owner/crm` — customer pipeline, follow-ups, interaction history, and booking value
-- `/owner/accounting` — P&L ledger plus settlement receivables and payout history
+- `/owner/accounting` — request each centre's available settlement, track approval and payout, and view the P&L ledger
 - `/partner` — available pickups, scheduled work, processing stages, and impact reporting
 - Route-level code splitting keeps each portal out of the initial customer bundle.
+
+## Settlement journey
+
+1. A centre opens **Accounting**, reviews its automatically calculated available payout, and selects **Request settlement**. All eligible payments through today are included; no date range or manual amount is required.
+2. Admin receives an in-app notification and reviews the request in **Settlements → Awaiting approval**, with the calculation available under **View breakdown**.
+3. Admin approves the request. Once the payment is made, admin uses **Approved → Record payout** and enters the payment reference. The centre can track the status in settlement history.
+
+Owners can request only their own centres' payments. Centre-collected cash and payments already included in any settlement are excluded. Existing fee/tax calculations, admin manual settlements and historical records remain supported. Approval does not move money or mark a request paid.
 
 ## Run it
 

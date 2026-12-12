@@ -89,5 +89,14 @@ class AdminFilteredExportsTest extends TestCase
             ->assertJsonPath('trend.0.gmv', 100);
         $this->withToken($admin->api_token)->getJson('/api/admin/export/payments?from=2026-10-12&to=2026-10-11')
             ->assertUnprocessable();
+
+        $this->withToken($admin->api_token)->getJson('/api/admin/export/bookings?'.$base.'&booking_status=confirmed&format=print')
+            ->assertOk()->assertJsonPath('count', 1)->assertJsonCount(12, 'headers')
+            ->assertJsonPath('rows.0.0', 'MATCH-1')->assertJsonPath('rows.0.1', '=1+1');
+        $this->withToken($admin->api_token)->getJson('/api/admin/export/payments?'.$base.'&payment_status=paid&format=print')
+            ->assertOk()->assertJsonPath('count', 1)->assertJsonCount(12, 'headers')->assertJsonPath('rows.0.0', 'MATCH-1');
+        $this->withToken($customer->api_token)->getJson('/api/admin/export/bookings?format=print')->assertForbidden();
+        $this->assertDatabaseCount('bookings', 5);
+        $this->assertDatabaseCount('payments', 5);
     }
 }

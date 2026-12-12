@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
+import SpecialDayPrices from "../../components/SpecialDayPrices";
+import BillItemsEditor from "../../components/BillItemsEditor";
 import { Star, Check, Ban, ExternalLink, Plus, X, Pencil, MapPin } from "lucide-react";
-import { adminCentres, adminCreateCentre, adminSetCentreStatus, adminSetCentreType, adminSetCentreLocation, adminSetDecoratorContact, adminUsers } from "../../services/api";
+import { adminCentres, adminCreateCentre, adminSetCentreStatus, adminSetCentreType, adminSetCentreLocation, adminSetDecoratorContact, adminSetCommissionRate, adminUsers } from "../../services/api";
+import { useT } from "../../store/langStore";
 import { taka } from "../../lib/format";
 import { CENTRE_TYPES } from "../../lib/centreTypes";
 import { PageHead, Card, Table, Badge, Loading } from "./ui";
 import { toast } from "../../store/toastStore";
+import LanguageSwitcher from "../../components/LanguageSwitcher";
 
 export default function AdminCentres() {
   const [centres, setCentres] = useState(null);
@@ -13,6 +17,8 @@ export default function AdminCentres() {
   const [creating, setCreating] = useState(false);
   const [editingDecorator, setEditingDecorator] = useState(null);
   const [editingLocation, setEditingLocation] = useState(null);
+  const [editingCommission, setEditingCommission] = useState(null);
+  const { lang } = useT();
 
   const load = () => adminCentres().then(setCentres).catch(() => setCentres([]));
   useEffect(() => { load(); }, []);
@@ -53,7 +59,7 @@ export default function AdminCentres() {
       </PageHead>
       <Card>
         {!centres ? <Loading /> : (
-          <Table head={["Centre", "Type", "Area", "Working area", "Capacity", "Price (½ day)", "Bookings", "Rating", "Status", "Actions"]}>
+          <Table head={["Centre", "Type", "Area", "Working area", "Capacity", "Morning", "Evening", "Full Day", "Commission %", "Bookings", "Rating", "Status", "Actions"]}>
             {centres.map((c) => (
               <tr key={c.id} className="hover:bg-slate-50">
                 <td className="px-5 py-3">
@@ -72,7 +78,10 @@ export default function AdminCentres() {
                 <td className="px-5 py-3 text-slate-600">{c.area}</td>
                 <td className="px-5 py-3 text-slate-600">{c.working_area || "—"}</td>
                 <td className="px-5 py-3 tabular-nums">{c.capacity}</td>
-                <td className="px-5 py-3 tabular-nums">{taka(c.half_day_price)}</td>
+                <td className="px-5 py-3 tabular-nums">{taka(c.morning_price ?? c.half_day_price)}</td>
+                <td className="px-5 py-3 tabular-nums">{taka(c.evening_price ?? c.half_day_price)}</td>
+                <td className="px-5 py-3 tabular-nums">{taka(c.full_day_price)}</td>
+                <td className="px-5 py-3"><button type="button" data-no-translate onClick={() => setEditingCommission(c)} aria-label={`${lang === 'bn' ? 'কমিশন পরিবর্তন করুন' : 'Edit commission'}: ${c.name}`} title={lang === 'bn' ? 'কমিশন পরিবর্তন করুন' : 'Edit commission'} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-slate-200 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand-500"><span className="tabular-nums">{new Intl.NumberFormat(lang === 'bn' ? 'bn-BD' : 'en', { maximumFractionDigits: 2 }).format(Number(c.commission_rate ?? 0))}%</span><Pencil className="h-3.5 w-3.5" /></button></td>
                 <td className="px-5 py-3 tabular-nums">{c.bookings_count}</td>
                 <td className="px-5 py-3"><span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />{c.rating.toFixed(1)}</span></td>
                 <td className="px-5 py-3"><Badge status={c.status} /></td>
@@ -102,6 +111,7 @@ export default function AdminCentres() {
       <CentreModal open={creating} owners={owners} onClose={() => setCreating(false)} onCreated={() => { setCreating(false); load(); }} />
       {editingLocation && <LocationModal centre={editingLocation} onClose={() => setEditingLocation(null)} onSaved={() => { setEditingLocation(null); load(); }} />}
       {editingDecorator && <DecoratorModal centre={editingDecorator} onClose={() => setEditingDecorator(null)} onSaved={() => { setEditingDecorator(null); load(); }} />}
+      {editingCommission && <CommissionModal centre={editingCommission} onClose={() => setEditingCommission(null)} onSaved={() => { setEditingCommission(null); load(); }} />}
     </div>
   );
 }
@@ -117,9 +127,12 @@ function CentreModal({ open, owners, onClose, onCreated }) {
     address: "",
     description: "",
     capacity: "",
-    half_day_price: "",
+    morning_price: "",
+    evening_price: "",
     full_day_price: "",
-    commission_rate: "5",
+    commission_rate: "0",
+    special_prices: {},
+    bill_items: [],
     booking_prefix: "ICCMS",
     status: "active",
     cover_image: "",
@@ -146,7 +159,8 @@ function CentreModal({ open, owners, onClose, onCreated }) {
         owner_id: form.owner_id || null,
         slug: form.slug || null,
         capacity: Number(form.capacity),
-        half_day_price: Number(form.half_day_price),
+        morning_price: Number(form.morning_price),
+        evening_price: Number(form.evening_price),
         full_day_price: Number(form.full_day_price),
         commission_rate: form.commission_rate === "" ? null : Number(form.commission_rate),
         cover_image: form.cover_image || null,
@@ -162,7 +176,8 @@ function CentreModal({ open, owners, onClose, onCreated }) {
 
   return (
     <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/60 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form onSubmit={submit} className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+      <form onSubmit={submit} role="dialog" aria-modal="true" aria-label="Create community centre" className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+        <div className="mb-3 flex justify-end"><LanguageSwitcher /></div>
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-xl font-bold text-slate-900">Create community centre</h2>
           <button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-lg text-slate-400 hover:bg-slate-100" aria-label="Close">
@@ -180,8 +195,11 @@ function CentreModal({ open, owners, onClose, onCreated }) {
           <Field label="Decorator name"><input className="input min-h-11" value={form.decorator_name} onChange={set("decorator_name")} maxLength={255} /></Field>
           <Field label="Decorator phone"><input type="tel" inputMode="tel" pattern="01[0-9]{9}" className="input min-h-11" value={form.decorator_phone} onChange={set("decorator_phone")} placeholder="01XXXXXXXXX" maxLength={11} /></Field>
           <Field label="Capacity"><input type="number" min="1" className="input min-h-11" value={form.capacity} onChange={set("capacity")} required /></Field>
-          <Field label="Half-day price"><input type="number" min="0" className="input min-h-11" value={form.half_day_price} onChange={set("half_day_price")} required /></Field>
+          <Field label="Morning price"><input type="number" min="0" step="0.01" className="input min-h-11" value={form.morning_price} onChange={set("morning_price")} required /></Field>
+          <Field label="Evening price"><input type="number" min="0" step="0.01" className="input min-h-11" value={form.evening_price} onChange={set("evening_price")} required /></Field>
           <Field label="Full-day price"><input type="number" min="0" className="input min-h-11" value={form.full_day_price} onChange={set("full_day_price")} required /></Field>
+          <div className="sm:col-span-2"><SpecialDayPrices value={form.special_prices} onChange={(value) => setForm((f) => ({ ...f, special_prices: value }))} /></div>
+          <div className="sm:col-span-2"><BillItemsEditor value={form.bill_items} onChange={(value) => setForm(f => ({ ...f, bill_items: value }))} /></div>
           <Field label="Commission %"><input type="number" min="0" max="25" step="0.01" className="input min-h-11" value={form.commission_rate} onChange={set("commission_rate")} /></Field>
           <Field label="Booking prefix"><input className="input min-h-11 uppercase" value={form.booking_prefix} onChange={set("booking_prefix")} maxLength={12} /></Field>
           <div className="sm:col-span-2"><Field label="Address"><input className="input min-h-11" value={form.address} onChange={set("address")} /></Field></div>
@@ -195,6 +213,33 @@ function CentreModal({ open, owners, onClose, onCreated }) {
       </form>
     </div>
   );
+}
+
+export function CommissionModal({ centre, onClose, onSaved }) {
+  const { lang } = useT(); const bn = lang === 'bn';
+  const [rate, setRate] = useState(String(centre.commission_rate ?? 0));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      await adminSetCommissionRate(centre.id, Number(rate));
+      toast.success(bn ? 'নতুন বুকিংয়ের কমিশন আপডেট হয়েছে।' : 'Future booking rate updated.');
+      onSaved();
+    } catch (e) { setError(Object.values(e.response?.data?.errors || {})[0]?.[0] || (bn ? 'কমিশন সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।' : 'Could not save commission. Please retry.')); }
+    finally { setBusy(false); }
+  };
+  return <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/60 p-4" data-no-translate>
+    <form onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="commission-title" onKeyDown={e => e.key === 'Escape' && !busy && onClose()} className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-lg bg-white p-5 shadow-xl">
+      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 id="commission-title" className="text-base font-semibold text-slate-900">{bn ? 'কমিশন পরিবর্তন করুন' : 'Edit commission'}</h2><p className="mt-1 break-words text-sm text-slate-500">{centre.name}</p></div><button type="button" onClick={onClose} disabled={busy} aria-label={bn ? 'বন্ধ করুন' : 'Close'} className="grid h-11 w-11 shrink-0 place-items-center rounded-md hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
+      <label className="mt-5 block text-sm font-medium text-slate-700">{bn ? 'কমিশন (%)' : 'Commission (%)'}<input autoFocus required type="number" inputMode="decimal" min="0" max="25" step="0.01" value={rate} onChange={e => setRate(e.target.value)} disabled={busy} className="input mt-2 min-h-11 w-full !text-base" /></label>
+      <p className="mt-2 text-sm leading-6 text-slate-500">{bn ? 'শুধু নতুন বুকিংয়ে প্রযোজ্য হবে। পুরোনো বুকিং ও পেমেন্টের হিসাব বদলাবে না।' : 'Applies to new bookings only. Existing bookings and payment history stay unchanged.'}</p>
+      {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
+      <div className="mt-5 flex justify-end gap-2"><button type="button" disabled={busy} onClick={onClose} className="min-h-11 rounded-md border border-slate-200 px-4 text-sm">{bn ? 'বাতিল' : 'Cancel'}</button><button disabled={busy} className="min-h-11 rounded-md bg-brand-600 px-4 text-sm font-semibold text-white disabled:opacity-50">{busy ? (bn ? 'সংরক্ষণ হচ্ছে…' : 'Saving…') : (bn ? 'সংরক্ষণ করুন' : 'Save')}</button></div>
+    </form>
+  </div>;
 }
 
 function LocationModal({ centre, onClose, onSaved }) {
@@ -213,7 +258,8 @@ function LocationModal({ centre, onClose, onSaved }) {
     } finally { setBusy(false); }
   };
   return <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/60 p-4" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <form onSubmit={submit} className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
+    <form onSubmit={submit} role="dialog" aria-modal="true" aria-label="Centre location" className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-lg bg-white p-5 shadow-xl">
+      <div className="mb-3 flex justify-end"><LanguageSwitcher /></div>
       <div className="flex items-center justify-between"><h2 className="font-semibold text-slate-900">Centre location · {centre.name}</h2><button type="button" onClick={onClose} aria-label="Close" className="p-2"><X className="h-5 w-5" /></button></div>
       <div className="mt-4 grid gap-3">
         <Field label="Area"><input className="input w-full" maxLength={120} value={area} onChange={(event) => setArea(event.target.value)} placeholder="e.g. Basabo" required /></Field>
@@ -245,7 +291,8 @@ function DecoratorModal({ centre, onClose, onSaved }) {
     }
   };
   return <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/60 p-4" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <form onSubmit={submit} className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
+    <form onSubmit={submit} role="dialog" aria-modal="true" aria-label="Decorator contact" className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-lg bg-white p-5 shadow-xl">
+      <div className="mb-3 flex justify-end"><LanguageSwitcher /></div>
       <div className="flex items-center justify-between"><h2 className="font-semibold text-slate-900">Decorator contact · {centre.name}</h2><button type="button" onClick={onClose} aria-label="Close" className="p-2"><X className="h-5 w-5" /></button></div>
       <div className="mt-4 grid gap-3">
         <Field label="Decorator name"><input className="input w-full" maxLength={255} value={form.decorator_name} onChange={set("decorator_name")} /></Field>

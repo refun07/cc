@@ -3,8 +3,9 @@ import { Link, useNavigate } from "react-router-dom";
 import { Lock, UserCircle2, LogIn, Eye } from "lucide-react";
 import { useBookingStore } from "../store/bookingStore";
 import { useAuthStore } from "../store/authStore";
-import { createBooking, getMyAccount, initiatePayment, paymentAvailability } from "../services/api";
+import { createBooking, getMyAccount, initiatePayment, paymentAvailabilityDetails } from "../services/api";
 import { taka, sessionLabel } from "../lib/format";
+import BillBreakdown from "../components/BillBreakdown";
 import AuthModal from "../components/AuthModal";
 import BookingPreviewModal from "../components/BookingPreviewModal";
 import ekpayLogo from "../assets/ekpay-logo.png";
@@ -22,8 +23,8 @@ export default function Checkout() {
   const user = useAuthStore((s) => s.user);
 
   const [form, setForm] = useState({ name: "", nidNumber: "", eventManagerName: "", eventManagerPhone: "" });
-  const [payOption, setPayOption] = useState("full");
   const [onlineAvailable, setOnlineAvailable] = useState(null);
+  const [sandboxMode, setSandboxMode] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [authOpen, setAuthOpen] = useState(false);
@@ -42,7 +43,7 @@ export default function Checkout() {
   useEffect(() => {
     let active = true;
     setOnlineAvailable(null);
-    paymentAvailability().then((available) => { if (active) setOnlineAvailable(available); })
+    paymentAvailabilityDetails().then((details) => { if (active) { setOnlineAvailable(details.online_available); setSandboxMode(details.sandbox === true); } })
       .catch(() => { if (active) setOnlineAvailable(false); });
     return () => { active = false; };
   }, [user?.id]);
@@ -59,9 +60,7 @@ export default function Checkout() {
   }
 
   const q = draft.quote;
-  const advance = q.advance_amount ?? Math.round(q.total_amount * 0.3);
-  const isCash = payOption === "cash";
-  const payNow = isCash ? 0 : payOption === "advance" ? advance : q.total_amount;
+  const payNow = q.total_amount;
   const dueLater = q.total_amount - payNow;
 
   // Step 1: open the details popup (no money moves yet). The popup is the review step,
@@ -69,7 +68,7 @@ export default function Checkout() {
   const openPreview = () => {
     setError("");
     if (!user) { setAuthOpen(true); return; }
-    if (!isCash && onlineAvailable !== true) { setError("Online payment is not available for this account yet."); return; }
+    if (onlineAvailable !== true) { setError("Online payment is not available for this account yet."); return; }
     if (!form.name) { setError("Please enter your name."); return; }
     if (!user.nid_saved && !isPlausibleNid(form.nidNumber)) {
       setError(lang === "bn"
@@ -104,22 +103,17 @@ export default function Checkout() {
         event_type: draft.eventType,
         event_manager_name: form.eventManagerName.trim() || null,
         event_manager_phone: form.eventManagerPhone.trim() || null,
-        payment_option: isCash ? "full" : payOption,
+        payment_option: "full",
         expected_total_amount: q.total_amount,
-        payment_method: isCash ? "Cash" : "ekPay",
+        payment_method: "ekPay",
       });
       createdBookingNo = booking.booking_no;
       if (!user.nid_saved) {
         useAuthStore.setState((state) => ({ user: { ...state.user, nid_saved: true } }));
       }
-      if (isCash) {
-        clearDraft();
-        nav(`/booking/${createdBookingNo}`);
-        return;
-      }
       const result = await initiatePayment({
         booking_no: booking.booking_no,
-        payment_option: payOption,
+        payment_option: "full",
       });
       clearDraft();
       window.location.assign(result.redirect_url);
@@ -209,46 +203,21 @@ export default function Checkout() {
 
           {/* Payment option */}
           <Card title="How much to pay now">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div>
               <button
                 type="button"
                 disabled={!onlineAvailable}
-                onClick={() => setPayOption("full")}
-                className={`rounded-xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50 ${
-                  payOption === "full" ? "border-brand-500 bg-brand-50" : "border-slate-200"
-                }`}
+                className="w-full rounded-lg border border-brand-500 bg-brand-50 p-4 text-left disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <div className="font-semibold text-slate-900">Pay in full</div>
                 <div className="text-sm text-slate-500">Settle the entire amount now.</div>
                 <div className="mt-2 font-extrabold text-brand-700">{taka(q.total_amount)}</div>
               </button>
-              <button
-                type="button"
-                disabled={!onlineAvailable}
-                onClick={() => setPayOption("advance")}
-                className={`rounded-xl border p-4 text-left disabled:cursor-not-allowed disabled:opacity-50 ${
-                  payOption === "advance" ? "border-brand-500 bg-brand-50" : "border-slate-200"
-                }`}
-              >
-                <div className="font-semibold text-slate-900">Pay advance (30%)</div>
-                <div className="text-sm text-slate-500">Confirm now, pay the rest later.</div>
-                <div className="mt-2 font-extrabold text-brand-700">{taka(advance)}</div>
-                <div className="text-xs text-slate-400">{lang === "bn" ? "পরে পরিশোধযোগ্য:" : "Due later:"} {taka(q.total_amount - advance)}</div>
-              </button>
             </div>
           </Card>
 
-          <Card title={lang === "bn" ? "কেন্দ্রে নগদ পরিশোধ" : "Cash at centre"}>
-            <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-4">
-              <input type="radio" name="cash-payment" checked={isCash} onChange={() => setPayOption("cash")} className="mt-1 h-5 w-5 shrink-0 accent-emerald-600" />
-              <span className="min-w-0">
-                <span className="block font-semibold">{lang === "bn" ? "নগদ / কেন্দ্রে পরিশোধ করুন" : "Cash / Pay at centre"}</span>
-                <span className="mt-1 block text-sm text-slate-600">{lang === "bn" ? "এখন কোনো টাকা কাটা হবে না। কেন্দ্রের কর্মী টাকা গ্রহণের রেকর্ড না করা পর্যন্ত বুকিং পেমেন্ট অপেক্ষমাণ থাকবে।" : "Nothing is charged now. Your booking stays payment pending until centre staff record the cash received."}</span>
-              </span>
-            </label>
-          </Card>
-
           <Card title="Payment gateway">
+            {onlineAvailable && sandboxMode && <p role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-900">{lang === "bn" ? "স্যান্ডবক্স পরীক্ষা: এটি বাস্তব পেমেন্ট নয়। বাস্তব কার্ডের তথ্য ব্যবহার করবেন না।" : "Sandbox test: this is not a real payment. Do not enter real card details."}</p>}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
               <img src={ekpayLogo} alt="ekPay" className="h-10 w-[104px] shrink-0 object-contain" />
               <div className="min-w-0 flex-1">
@@ -259,8 +228,8 @@ export default function Checkout() {
                 </div>
                 <p className="mt-1 text-sm text-slate-600">
                   {onlineAvailable
-                    ? "Choose full or advance payment above. You will be sent to ekPay after review; payment counts only after gateway verification."
-                    : lang === "bn" ? "অনলাইন পেমেন্ট এখন উপলব্ধ নয়। নগদ / কেন্দ্রে পরিশোধ বেছে বুকিং করতে পারেন।" : "Online payment is unavailable. You can book using Cash / Pay at centre."}
+                    ? "Pay 100% through ekPay. Your booking is confirmed automatically only after the full payment is verified."
+                    : lang === "bn" ? "অনলাইন পেমেন্ট এখন উপলব্ধ নয়। সহায়তার জন্য কেন্দ্রের দায়িত্বপ্রাপ্ত কর্মীর সঙ্গে যোগাযোগ করুন।" : "Online payment is unavailable. Contact the centre's authorized staff for assistance."}
                 </p>
               </div>
             </div>
@@ -321,18 +290,16 @@ export default function Checkout() {
             </div>
 
             <div className="mt-4 border-t border-slate-100 pt-3 text-sm space-y-1.5">
-              <SumRow label="Venue" value={taka(q.venue_amount)} />
-              <SumRow label="Service charge" value={taka(q.service_charge)} />
-              <SumRow label="VAT" value={taka(q.vat_amount)} />
+              <BillBreakdown value={q} />
             </div>
             <div className="mt-3 border-t border-slate-200 pt-3 flex justify-between font-bold text-slate-900">
               <span>Total</span>
               <span>{taka(q.total_amount)}</span>
             </div>
             <div className="mt-1 flex justify-between text-sm">
-              <span className="text-slate-500">{isCash ? (lang === "bn" ? "এখন পরিশোধ" : "Paying now") : lang === "bn"
-                ? `এখন পরিশোধ (${payOption === "advance" ? "অগ্রিম" : "পূর্ণ"})`
-                : `Paying now (${payOption === "advance" ? "advance" : "full"})`}</span>
+              <span className="text-slate-500">{lang === "bn"
+                ? "এখন পরিশোধ (পূর্ণ)"
+                : "Paying now (full)"}</span>
               <span className="font-extrabold text-brand-700">{taka(payNow)}</span>
             </div>
             {dueLater > 0 && (
@@ -350,10 +317,10 @@ export default function Checkout() {
               <Eye className="h-4 w-4" /> View booking details
             </button>
             <button
-              disabled={submitting || (Boolean(user) && !isCash && onlineAvailable !== true)}
+              disabled={submitting || (Boolean(user) && onlineAvailable !== true)}
               className="mt-2 w-full rounded-xl bg-brand-600 px-4 py-3 font-semibold text-white transition hover:bg-brand-700 active:scale-[0.99] disabled:opacity-60"
             >
-              {!user ? "Sign in to continue" : isCash ? (lang === "bn" ? "বুকিং যাচাই করুন" : "Review booking") : `Review & pay ${taka(payNow)}`}
+              {!user ? "Sign in to continue" : `Review & pay ${taka(payNow)}`}
             </button>
             <Link to={`/centres/${draft.centre.slug}/book`} className="mt-2 block text-center text-xs text-slate-400">
               ← Edit booking
@@ -368,8 +335,8 @@ export default function Checkout() {
         draft={draft}
         customer={{ name: form.name, phone: user?.phone }}
         eventManager={{ name: form.eventManagerName.trim(), phone: form.eventManagerPhone.trim() }}
-        method={isCash ? "Cash" : "ekPay"}
-        payOption={payOption}
+        method="ekPay"
+        payOption="full"
         payNow={payNow}
         dueLater={dueLater}
         busy={submitting}

@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import api from "../services/api";
 import { useT } from "../store/langStore";
 import { calendarDate as ymd } from "../lib/bookingDates";
+import { bookingToday } from "../lib/bookingQuote";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const WEEKDAYS_BN = ["রবি", "সোম", "মঙ্গল", "বুধ", "বৃহস্পতি", "শুক্র", "শনি"];
@@ -57,7 +58,7 @@ export default function AvailabilityCalendarPicker({ slug, floorId, value, sessi
     return rows;
   }, [cursor]);
 
-  const today = ymd(new Date());
+  const today = bookingToday();
   const selected = new Set(selectedDates.filter(Boolean));
   const locale = lang === "bn" ? "bn-BD" : "en-US";
   const sessionLabels = lang === "bn" ? SESSION_LABELS_BN : SESSION_LABELS;

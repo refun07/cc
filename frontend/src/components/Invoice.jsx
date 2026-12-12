@@ -1,4 +1,5 @@
 import { taka, sessionLabel } from "../lib/format";
+import BillBreakdown from "./BillBreakdown";
 
 /**
  * Printable invoice for a booking. Rendered off-screen and copied into a
@@ -53,7 +54,7 @@ export default function Invoice({ booking, centre }) {
           </tr>
         </thead>
         <tbody>
-          <Row label="Venue rental" value={booking.venue_amount} />
+          <tr><td colSpan={2} className="py-3"><BillBreakdown value={booking} /></td></tr>
           {Number(booking.food_amount) > 0 && <Row label="Food package" value={booking.food_amount} />}
           {booking.food_items?.map((f, i) => (
             <tr key={i} className="text-slate-400">
@@ -61,8 +62,6 @@ export default function Invoice({ booking, centre }) {
               <td className="py-0.5 text-right text-xs">{taka(f.total_price)}</td>
             </tr>
           ))}
-          <Row label="Service charge" value={booking.service_charge} />
-          <Row label="VAT" value={booking.vat_amount} />
           {Number(booking.adjustment_amount) !== 0 && (
             <Row label={`Adjustment${booking.adjustment_reason ? ` (${booking.adjustment_reason})` : ""}`} value={booking.adjustment_amount} />
           )}

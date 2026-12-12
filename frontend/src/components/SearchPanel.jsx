@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Search, MapPin, Star, Loader2, ArrowRight, TrendingUp, Clock, Sparkles, Users } from "lucide-react";
-import { getCentres } from "../services/api";
-import { taka } from "../lib/format";
+import { getCentreAreas, getCentres } from "../services/api";
 
-const POPULAR_AREAS = ["Gulshan", "Dhanmondi", "Motijheel", "Wari", "Lalbagh", "Jatrabari"];
 const RECENT_KEY = "dscc-recent-search";
 
 function highlight(text, q) {
@@ -26,6 +24,7 @@ export default function SearchPanel() {
   const [q, setQ] = useState("");
   const [results, setResults] = useState([]);
   const [top, setTop] = useState([]);
+  const [areas, setAreas] = useState([]);
   const [recent, setRecent] = useState([]);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
@@ -36,6 +35,7 @@ export default function SearchPanel() {
   // preload top-rated suggestions + recent searches
   useEffect(() => {
     getCentres({ sort: "rating" }).then((d) => setTop(d.slice(0, 3))).catch(() => {});
+    getCentreAreas().then(setAreas).catch(() => {});
     try { setRecent(JSON.parse(localStorage.getItem(RECENT_KEY)) || []); } catch { /* ignore */ }
   }, []);
 
@@ -145,7 +145,7 @@ export default function SearchPanel() {
                     <Search className="h-5 w-5" />
                   </div>
                   <p className="mt-3 text-sm font-medium text-slate-700">No centres match “{term}”.</p>
-                  <p className="mt-0.5 text-xs text-slate-400">Try an area like Gulshan or Dhanmondi.</p>
+                  <p className="mt-0.5 text-xs text-slate-400">Try a centre name or area.</p>
                 </div>
               ) : (
                 <>
@@ -167,10 +167,6 @@ export default function SearchPanel() {
                               <span className="inline-flex items-center gap-1"><Star className="h-3 w-3 fill-amber-400 text-amber-400" />{Number(c.rating).toFixed(1)}</span>
                               <span className="inline-flex items-center gap-1"><Users className="h-3 w-3" />{c.capacity}</span>
                             </div>
-                          </div>
-                          <div className="text-right text-xs">
-                            <div className="text-slate-400">from</div>
-                            <div className="font-bold text-slate-900">{taka(c.starting_price)}</div>
                           </div>
                         </button>
                       </li>
@@ -195,10 +191,10 @@ export default function SearchPanel() {
                   </>
                 )}
 
-                <SectionLabel icon={MapPin}>Popular areas</SectionLabel>
+                {areas.length > 0 && <SectionLabel icon={MapPin}>Available areas</SectionLabel>}
                 <div className="mb-2 flex flex-wrap gap-2 px-1">
-                  {POPULAR_AREAS.map((a) => (
-                    <button key={a} onClick={() => goArea(a)} className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700 transition hover:bg-brand-100">
+                  {areas.slice(0, 6).map((a) => (
+                    <button data-no-translate key={a} onClick={() => goArea(a)} className="rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700 transition hover:bg-brand-100">
                       {a}
                     </button>
                   ))}

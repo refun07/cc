@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Building2, Leaf, PackageCheck, Recycle, Sprout, Trash2 } from "lucide-react";
 import { partnerDashboard, partnerPickups } from "../../services/api";
 import { PageHead, StatCard, Card, Badge, Loading } from "../admin/ui";
+import ReportExportButton from "../../components/ReportExportButton";
+import { impactReport } from "../../lib/reportDefinitions";
 
 const OUTCOMES = {
   recycled: { label: "Recycled", icon: Recycle, color: "bg-blue-500" },
@@ -41,7 +43,9 @@ export default function PartnerImpact() {
 
   return (
     <div>
-      <PageHead title="Verified impact" subtitle="A transparent summary of material collected and moved away from landfill." />
+      <PageHead title="Verified impact" subtitle="A transparent summary of material collected and moved away from landfill.">
+        <ReportExportButton getReport={async () => impactReport(await partnerDashboard(), await partnerPickups("completed", { format: "print" }))} />
+      </PageHead>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard icon={Leaf} label="Total diverted (kg)" value={data.stats.total_diverted} accent="emerald" />
         <StatCard icon={Recycle} label="Items recovered (pcs)" value={data.stats.items_recovered} accent="emerald" />

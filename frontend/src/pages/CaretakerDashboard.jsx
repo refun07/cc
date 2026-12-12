@@ -82,7 +82,7 @@ export default function CaretakerDashboard() {
       {!data ? <p className="text-sm text-slate-500">{tr("Loading…", "লোড হচ্ছে…")}</p> : <>
         <div className="grid grid-cols-2 gap-4 border-y border-slate-200 py-4 sm:max-w-md"><div><p className="text-sm text-slate-500">{tr("Awaiting report", "রিপোর্ট বাকি")}</p><p className="text-2xl font-bold text-amber-700">{data.pending_reports.length}</p></div><div><p className="text-sm text-slate-500">{tr("Reported", "রিপোর্ট জমা")}</p><p className="text-2xl font-bold text-brand-700">{reportedRows.length}</p></div></div>
         <WasteRequests />
-        <CoordinatorDashboard embedded />
+        <CoordinatorDashboard embedded refreshKey={data} />
         <ReportSection title={tr("Today's events", "আজকের অনুষ্ঠান")} rows={todayRows} onReport={setReporting} tr={tr} />
         {overdueRows.length > 0 && <ReportSection title={tr("Earlier events awaiting report", "আগের অনুষ্ঠানের রিপোর্ট বাকি")} rows={overdueRows} onReport={setReporting} tr={tr} />}
         <ReportSection title={tr("Submitted reports", "জমা দেওয়া রিপোর্ট")} rows={reportedRows} onReport={setReporting} tr={tr} />

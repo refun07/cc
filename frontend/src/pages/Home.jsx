@@ -10,15 +10,16 @@ import {
 import { getCentres, getHomepage } from "../services/api";
 import CentreCard from "../components/CentreCard";
 import SearchPanel from "../components/SearchPanel";
-import { Reveal, Stagger, item, useCountUp, EASE } from "../components/motion";
+import { Reveal, Stagger, item, EASE } from "../components/motion";
 import { useT } from "../store/langStore";
 import bookingHall from "../assets/booking-hall.jpg";
+import { startHomepageRefresh } from "../lib/homepageRefresh";
 
 const STATS = [
-  { key: "stats.verifiedCentres", value: 120, suffix: "+", icon: ShieldCheck },
-  { key: "stats.eventsHosted", value: 8400, suffix: "+", icon: CalendarDays },
-  { key: "stats.areasCovered", value: 25, suffix: "", icon: MapPin },
-  { key: "stats.tonnesRecycled", value: 32, suffix: "T", icon: Recycle },
+  { id: "centres", label: "Verified centres", label_bn: "যাচাইকৃত কেন্দ্র", icon: ShieldCheck },
+  { id: "events", label: "Completed events", label_bn: "সম্পন্ন অনুষ্ঠান", icon: CalendarDays },
+  { id: "areas", label: "Areas served", label_bn: "সেবার আওতাধীন এলাকা", icon: MapPin },
+  { id: "waste", label: "Waste recycled (kg)", label_bn: "পুনর্ব্যবহৃত বর্জ্য (কেজি)", icon: Recycle },
 ];
 
 const FEATURES = [
@@ -60,16 +61,20 @@ export default function Home() {
   const [featured, setFeatured] = useState([]);
   const [cms, setCms] = useState(null); // admin-editable content
   const reduce = useReducedMotion();
-  const { t } = useT();
+  const { t, lang } = useT();
 
   useEffect(() => {
     getCentres({ sort: "rating" }).then((d) => setFeatured(d.slice(0, 6))).catch(() => {});
-    getHomepage().then(setCms).catch(() => setCms(null));
+    return startHomepageRefresh({ load: getHomepage, commit: setCms });
   }, []);
 
   // Admin content wins; otherwise fall back to the translated defaults.
   const hero = cms?.hero || {};
-  const stats = cms?.stats?.length ? cms.stats.map((s) => ({ ...s, icon: iconFor(s.icon) })) : STATS.map((s) => ({ ...s, label: t(s.key) }));
+  const heroCentre = featured[0];
+  const stats = STATS.map((metric) => {
+    const actual = cms?.stats?.find((stat) => stat.id === metric.id);
+    return { ...metric, label: lang === "bn" ? metric.label_bn : metric.label, value: actual?.value };
+  });
   const features = cms?.features?.length
     ? cms.features
       .filter((f) => !["owner tools", "মালিকের টুলস", "মালিকের ব্যবস্থাপনা সরঞ্জাম"].includes(f.title?.trim().toLowerCase()))
@@ -163,69 +168,59 @@ export default function Home() {
             transition={{ duration: 0.8, ease: EASE, delay: 0.2 }}
             className="relative hidden lg:block"
           >
-            <div className="relative overflow-hidden rounded-[2rem] border border-white/10 shadow-2xl shadow-black/40">
+            <div className="relative h-[30rem] overflow-hidden rounded-[2rem] border border-white/10 bg-slate-800 shadow-2xl shadow-black/40">
               <img
                 src="https://images.unsplash.com/photo-1464366400600-7168b8af9bc3?auto=format&fit=crop&w=900&q=70"
-                alt="Elegant community centre event hall"
-                className="h-[30rem] w-full object-cover"
+                alt={lang === "bn" ? "সাজানো অনুষ্ঠান হলের প্রতীকী ছবি" : "Decorated event hall, representative image"}
+                width="900"
+                height="601"
+                fetchPriority="high"
+                className="h-full w-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent" />
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-slate-950/15" />
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/10 to-transparent" />
 
               {/* verified chip */}
-              <div className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-emerald-700 shadow-lg">
+              {heroCentre?.is_verified && <div className="absolute left-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-emerald-700 shadow-lg">
                 <CheckCircle2 className="h-4 w-4" /> ICCMS Verified
+              </div>}
+
+              <div className="absolute right-4 top-4 rounded-full bg-slate-950/75 px-3 py-1.5 text-xs font-medium text-white">
+                {lang === "bn" ? "প্রতীকী ছবি" : "Representative image"}
               </div>
 
               {/* rating badge */}
-              <div className="absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-full bg-slate-900/70 px-3 py-1.5 text-xs font-bold text-white backdrop-blur">
-                <Star className="h-4 w-4 fill-amber-400 text-amber-400" /> 4.8
-              </div>
+              {Number(heroCentre?.rating) > 0 && <div className="absolute right-4 top-14 inline-flex items-center gap-1.5 rounded-full bg-slate-900/70 px-3 py-1.5 text-xs font-bold text-white backdrop-blur">
+                <Star className="h-4 w-4 fill-amber-400 text-amber-400" /> {Number(heroCentre.rating).toFixed(1)}
+              </div>}
 
               {/* bottom info card */}
-              <div className="absolute inset-x-4 bottom-4 rounded-2xl bg-white/10 p-4 backdrop-blur-md ring-1 ring-white/15">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-bold text-white">Grand Hall, Gulshan</div>
-                    <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-300"><MapPin className="h-3.5 w-3.5" /> Up to 800 guests</div>
+              <div className="absolute inset-x-4 bottom-4 rounded-2xl bg-slate-950/55 p-4 backdrop-blur-md ring-1 ring-white/20">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1 break-words">
+                    <div className="font-bold text-white">{heroCentre?.name || (lang === "bn" ? "আপনার কেন্দ্র বেছে নিন" : "Choose your centre")}</div>
+                    {Number(heroCentre?.capacity) > 0 && <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-300"><Users className="h-3.5 w-3.5 shrink-0" />{lang === "bn" ? `সর্বোচ্চ ${Number(heroCentre.capacity).toLocaleString("bn-BD")} অতিথি` : `Up to ${heroCentre.capacity} guests`}</div>}
                   </div>
-                  <Link to="/centres" className="grid h-10 w-10 place-items-center rounded-full bg-brand-600 text-white transition hover:bg-brand-700">
+                  <Link to={heroCentre ? `/centres/${heroCentre.slug}` : "/centres"} aria-label={heroCentre?.name || "Browse centres"} className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-brand-600 text-white transition hover:bg-brand-700">
                     <ArrowRight className="h-5 w-5" />
                   </Link>
                 </div>
               </div>
             </div>
 
-            {/* floating social-proof pill */}
-            <motion.div
+            {/* Centre location */}
+            {heroCentre?.area && <motion.div
               animate={reduce ? undefined : { y: [0, -10, 0] }}
               transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
               className="absolute -left-6 top-24 flex items-center gap-3 rounded-2xl bg-white p-3 pr-4 shadow-2xl"
             >
-              <div className="flex -space-x-2">
-                {["#10b981", "#6366f1", "#f59e0b"].map((c) => (
-                  <span key={c} className="grid h-8 w-8 place-items-center rounded-full ring-2 ring-white" style={{ backgroundColor: c }}>
-                    <Users className="h-4 w-4 text-white" />
-                  </span>
-                ))}
-              </div>
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sky-50 text-sky-700"><MapPin className="h-5 w-5" /></span>
               <div>
-                <div className="text-sm font-extrabold text-slate-900">8,400+ events</div>
-                <div className="text-[11px] text-slate-500">hosted across Dhaka</div>
+                <div className="text-sm font-extrabold text-slate-900">{heroCentre.area}</div>
+                <div className="text-[11px] text-slate-500">{lang === "bn" ? "কেন্দ্রের অবস্থান" : "Centre location"}</div>
               </div>
-            </motion.div>
+            </motion.div>}
 
-            {/* floating zero-waste pill */}
-            <motion.div
-              animate={reduce ? undefined : { y: [0, 10, 0] }}
-              transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-              className="absolute -right-5 bottom-28 flex items-center gap-2 rounded-2xl bg-white p-3 shadow-2xl"
-            >
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-100 text-emerald-600"><Leaf className="h-5 w-5" /></span>
-              <div>
-                <div className="text-sm font-extrabold text-slate-900">32T recycled</div>
-                <div className="text-[11px] text-slate-500">zero waste ready</div>
-              </div>
-            </motion.div>
           </motion.div>
         </div>
 
@@ -233,7 +228,7 @@ export default function Home() {
         <div className="relative border-t border-white/10 bg-white/[0.03] backdrop-blur">
           <Stagger className="mx-auto grid max-w-7xl grid-cols-2 gap-px px-4 sm:px-6 md:grid-cols-4">
             {stats.map((s) => (
-              <StatTile key={s.label} {...s} />
+              <StatTile key={s.id} label={s.label} value={s.value} icon={s.icon} lang={lang} />
             ))}
           </Stagger>
         </div>
@@ -261,7 +256,7 @@ export default function Home() {
                 variants={item}
                 whileHover={reduce ? undefined : { y: -6 }}
                 transition={{ type: "spring", stiffness: 300, damping: 22 }}
-                className="group rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-shadow hover:shadow-xl hover:shadow-slate-200/70"
+                className="group flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm transition-shadow hover:shadow-xl hover:shadow-slate-200/70"
               >
                 <div aria-hidden="true" className={`relative grid h-[72px] w-[76px] place-items-center rounded-lg ${art.surface}`}>
                   <Icon className="h-10 w-10 -translate-x-1 -translate-y-1" strokeWidth={1.8} />
@@ -364,9 +359,9 @@ export default function Home() {
                 and routed to verified zero waste partners for recycling, composting and reuse.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
-                {[[Leaf, "Composted"], [Recycle, "Recycled"], [TrendingUp, "Carbon tracked"], [Users, "Verified partners"]].map(([Icon, label]) => (
+                {[[Leaf, "Composted", "জৈব সার তৈরি"], [Recycle, "Recycled", "পুনর্ব্যবহার"], [TrendingUp, "Carbon tracked", "কার্বন নিঃসরণের হিসাব"], [Users, "Verified partners", "যাচাই করা সহযোগী"]].map(([Icon, label, bangla]) => (
                   <span key={label} className="inline-flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm font-medium backdrop-blur">
-                    <Icon className="h-4 w-4" /> {label}
+                    <Icon className="h-4 w-4 shrink-0" /> {lang === "bn" ? bangla : label}
                   </span>
                 ))}
               </div>
@@ -416,18 +411,18 @@ export default function Home() {
   );
 }
 
-function StatTile({ label, value, suffix, icon: Icon }) {
-  const [ref, animated] = useCountUp(value);
-  const display = value >= 1000 ? Math.round(animated).toLocaleString() : Math.round(animated);
+function StatTile({ label, value, icon: Icon, lang }) {
+  const display = typeof value === "number" && Number.isFinite(value)
+    ? value.toLocaleString(lang === "bn" ? "bn-BD" : "en-GB", { maximumFractionDigits: 2 })
+    : "—";
   return (
-    <motion.div ref={ref} variants={item} className="flex items-center gap-3 px-4 py-6">
+    <motion.div variants={item} className="flex items-center gap-3 px-4 py-6">
       <div className="grid h-10 w-10 place-items-center rounded-lg bg-white/10 text-brand-300">
         <Icon className="h-5 w-5" />
       </div>
       <div>
         <div className="text-2xl font-extrabold tabular-nums text-white">
           {display}
-          {suffix}
         </div>
         <div className="text-xs text-slate-400">{label}</div>
       </div>

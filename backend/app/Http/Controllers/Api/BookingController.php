@@ -59,7 +59,7 @@ class BookingController extends Controller
             'customer_phone' => $user->phone,
             'customer_email' => null,
             'payment_option' => $request->input('payment_option') ?? 'full',
-            'payment_method' => $request->input('payment_method') === 'Cash' ? 'Cash' : 'ekPay',
+            'payment_method' => 'ekPay',
         ]);
 
         $booking = DB::transaction(function () use ($centre, $data, $user) {

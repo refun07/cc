@@ -4,6 +4,10 @@ import { adminPayments } from "../../services/api";
 import { taka } from "../../lib/format";
 import { CENTRE_TYPES } from "../../lib/centreTypes";
 import { PageHead, Card, Table, Badge, Loading } from "./ui";
+import ReportExportButton from "../../components/ReportExportButton";
+import { collectReportPages } from "../../lib/reportPrint";
+import { paymentReport } from "../../lib/reportDefinitions";
+import { SlipDownload } from "../../components/PaymentHistory";
 
 const COLUMNS = [
   ["transaction_id", "Transaction"], ["booking_no", "Booking"], ["centre", "Centre"],
@@ -11,7 +15,7 @@ const COLUMNS = [
   ["commission", "Commission"], ["refunded_amount", "Refunded"],
   ["status", "Status"], ["paid_at", "Paid at"],
 ];
-const EMPTY_FILTERS = { from: "", to: "", centre_type: "", centre_id: "" };
+const EMPTY_FILTERS = { from: "", to: "", centre_type: "", centre_id: "", reference: "" };
 
 export default function AdminPayments() {
   const [draft, setDraft] = useState(EMPTY_FILTERS);
@@ -70,9 +74,15 @@ export default function AdminPayments() {
 
   return (
     <div>
-      <PageHead title="Payments" subtitle="Transactions, tax and platform commission." />
+      <PageHead title="Payments" subtitle="Transactions, tax and platform commission.">
+        <ReportExportButton disabled={loading || !report || !!error} getReport={async () => {
+          const result = await collectReportPages((page) => adminPayments({ ...query, page }));
+          return paymentReport(result, { ...query, centre_id: centres.find((centre) => String(centre.id) === String(query.centre_id))?.name || query.centre_id });
+        }} />
+      </PageHead>
       {report?.history?.legacy_aggregate_count > 0 && <p role="status" className="my-3 border-l-4 border-amber-500 bg-amber-50 p-3 text-sm text-amber-950">Legacy payment totals are included. Earlier installment dates are unavailable; these records use the last recorded payment date.</p>}
       <form onSubmit={apply} className="mb-4 flex flex-wrap items-end gap-3 border-y border-slate-200 py-4">
+        <FilterField label="Transaction / external reference"><input type="search" value={draft.reference} maxLength={255} onChange={(event) => setDraft((current) => ({ ...current, reference: event.target.value }))} className="input min-h-10 w-64" /></FilterField>
         <FilterField label="From date"><input type="date" value={draft.from} max={draft.to || undefined} onChange={(event) => setDraft((current) => ({ ...current, from: event.target.value }))} className="input min-h-10 w-40" /></FilterField>
         <FilterField label="To date"><input type="date" value={draft.to} min={draft.from || undefined} onChange={(event) => setDraft((current) => ({ ...current, to: event.target.value }))} className="input min-h-10 w-40" /></FilterField>
         <FilterField label="Centre type">
@@ -105,7 +115,7 @@ export default function AdminPayments() {
           <Table head={head}>
             {rows.map((payment) => (
               <tr key={payment.id} className="hover:bg-slate-50">
-                <td className="px-5 py-3 font-mono text-xs text-slate-500">{payment.transaction_id || "—"}{payment.source === "legacy_aggregate" && <span className="mt-1 block font-sans text-amber-800">Legacy aggregate</span>}</td>
+                <td className="max-w-72 break-all px-5 py-3 text-xs text-slate-500"><span className="font-mono" data-no-translate>{payment.transaction_id || "—"}</span>{payment.external_reference && <div className="mt-1"><span>External reference</span>: <span data-no-translate>{payment.external_reference}</span></div>}{payment.recorded_by_name && <div className="mt-1"><span>Recorded by</span>: <span data-no-translate>{payment.recorded_by_name}</span></div>}<SlipDownload receipt={payment} />{payment.source === "legacy_aggregate" && <span className="mt-1 block font-sans text-amber-800">Legacy aggregate</span>}</td>
                 <td className="px-5 py-3 font-mono text-xs text-slate-500">{payment.booking_no}</td>
                 <td className="px-5 py-3 text-slate-600">{payment.centre}</td>
                 <td className="px-5 py-3 text-slate-600">{payment.method}</td>

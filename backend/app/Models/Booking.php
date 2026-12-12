@@ -13,6 +13,7 @@ class Booking extends Model
         'cancelled_at' => 'datetime',
         'completion_verified_at' => 'datetime',
         'attachments' => 'array',
+        'bill_breakdown' => 'array',
     ];
 
     public function centre()

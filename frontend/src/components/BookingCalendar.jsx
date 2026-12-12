@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import api from "../services/api";
+import { useT } from "../store/langStore";
 
 const WD = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
@@ -12,6 +13,7 @@ function ymd(d) {
  * Calls onSelect(dateStr, dayAvailability) when an open date is clicked.
  */
 export default function BookingCalendar({ slug, value, onSelect }) {
+  const { lang } = useT();
   const [cursor, setCursor] = useState(() => {
     const d = value ? new Date(value) : new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
@@ -45,7 +47,7 @@ export default function BookingCalendar({ slug, value, onSelect }) {
   }, [cursor]);
 
   const today = ymd(new Date());
-  const monthLabel = cursor.toLocaleString("en-US", { month: "long", year: "numeric" });
+  const monthLabel = cursor.toLocaleString(lang === "bn" ? "bn-BD" : "en-US", { month: "long", year: "numeric" });
 
   return (
     <div className="rounded-xl border border-slate-200 p-3">

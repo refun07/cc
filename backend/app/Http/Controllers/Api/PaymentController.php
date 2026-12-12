@@ -6,11 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\BookingResource;
 use App\Models\Booking;
 use App\Models\PaymentAttempt;
+use App\Models\PaymentReceipt;
 use App\Models\User;
 use App\Services\BookingService;
 use App\Services\EkpayGateway;
 use App\Services\EkpayPayments;
 use Illuminate\Http\Request;
+use App\Support\OfflinePaymentTrace;
+use Illuminate\Support\Facades\Storage;
 
 class PaymentController extends Controller
 {
@@ -21,14 +24,17 @@ class PaymentController extends Controller
         $token = $request->bearerToken();
         $user = $token ? User::where('api_token', $token)->first() : null;
 
-        return response()->json(['online_available' => $gateway->availableTo($user)]);
+        return response()->json([
+            'online_available' => $gateway->availableTo($user),
+            'sandbox' => parse_url((string) config('services.ekpay.base_url'), PHP_URL_HOST) !== 'pg.ekpay.gov.bd',
+        ]);
     }
 
     public function initiate(Request $request)
     {
         $data = $request->validate([
             'booking_no' => ['required', 'string', 'exists:bookings,booking_no'],
-            'payment_option' => ['nullable', 'in:full,advance'],
+            'payment_option' => ['nullable', 'in:full'],
         ]);
         $booking = Booking::where('booking_no', $data['booking_no'])->firstOrFail();
         abort_unless($booking->user_id === $request->user()->id, 403);
@@ -74,23 +80,83 @@ class PaymentController extends Controller
     {
         $data = $request->validate([
             'booking_no' => ['required', 'string', 'exists:bookings,booking_no'],
-            'payment_method' => ['required', 'in:Cash,Bank Transfer'],
+            'payment_method' => ['required', 'in:Cash,Bank Transfer,bKash'],
             'custom_payment_amount' => ['nullable', 'numeric', 'gt:0'],
             'request_key' => ['required', 'uuid'],
         ]);
         $booking = Booking::where('booking_no', $data['booking_no'])->firstOrFail();
         abort_unless($booking->centre?->owner_id === $request->user()->id, 403);
+        abort_if($data['payment_method'] === 'Cash', 403, 'Only authorized operational staff can record cash payments.');
 
         $payment = $this->bookings->applyPayment(
             $booking,
             $data['payment_method'],
             'full',
             isset($data['custom_payment_amount']) ? (float) $data['custom_payment_amount'] : null,
-            $data['request_key']
+            $data['request_key'],
+            OfflinePaymentTrace::fromRequest($request, $data['payment_method'])
         );
         return response()->json([
             'data' => new BookingResource($booking->fresh()->load('foodItems', 'bookingDates', 'centre', 'payment')),
             'transaction_id' => $payment->transaction_id,
+        ]);
+    }
+
+    public function recordCash(Request $request)
+    {
+        $data = $request->validate([
+            'booking_no' => ['required', 'string', 'exists:bookings,booking_no'],
+            'request_key' => ['required', 'uuid'],
+        ]);
+        $booking = Booking::where('booking_no', $data['booking_no'])->with('centre')->firstOrFail();
+        $user = $request->user();
+        $allowed = match ($user->role) {
+            'admin' => true,
+            'area_admin' => filled($user->area_scope) && $booking->centre?->working_area === $user->area_scope,
+            'caretaker' => $user->hasCoordinatorPermission('bookings.create') && $user->coordinatesCentre($booking->centre_id),
+            default => false,
+        };
+        abort_unless($allowed, 403);
+        $this->bookings->applyPayment($booking, 'Cash', 'full', null, $data['request_key'], OfflinePaymentTrace::fromRequest($request, 'Cash'));
+        return new BookingResource($booking->fresh()->load('centre', 'payment', 'foodItems', 'bookingDates'));
+    }
+
+    public function recordOperationalOffline(Request $request)
+    {
+        $data = $request->validate([
+            'booking_no' => ['required', 'string', 'exists:bookings,booking_no'],
+            'payment_method' => ['required', 'in:Bank Transfer,bKash'],
+            'request_key' => ['required', 'uuid'],
+        ]);
+        $booking = Booking::where('booking_no', $data['booking_no'])->with('centre')->firstOrFail();
+        abort_unless(OfflinePaymentTrace::canAccess($request->user(), $booking), 403);
+        $this->bookings->applyPayment($booking, $data['payment_method'], 'full', null, $data['request_key'],
+            OfflinePaymentTrace::fromRequest($request, $data['payment_method']));
+        return new BookingResource($booking->fresh()->load('centre', 'payment', 'foodItems', 'bookingDates'));
+    }
+
+    public function history(Request $request, string $bookingNo)
+    {
+        $booking = Booking::where('booking_no', $bookingNo)->with('centre')->firstOrFail();
+        abort_unless(OfflinePaymentTrace::canAccess($request->user(), $booking, false), 403);
+        $rows = \App\Services\PaymentReceipts::reportQuery()->where('booking_id', $booking->id)
+            ->orderBy('paid_at')->orderBy('id')->get();
+        return response()->json(['data' => $rows->map(fn ($row) => [
+            'id' => $row->id, 'transaction_id' => $row->transaction_id, 'payment_method' => $row->payment_method,
+            'external_reference' => $row->external_reference, 'recorded_by_name' => $row->recorded_by_name,
+            'amount' => (float) $row->amount, 'refunded_amount' => (float) $row->refunded_amount,
+            'status' => $row->status, 'source' => $row->source, 'funds_held_by' => $row->funds_held_by,
+            'paid_at' => $row->paid_at?->toIso8601String(), 'has_proof' => filled($row->proof_name),
+        ])])->header('Cache-Control', 'no-store, private');
+    }
+
+    public function proof(Request $request, PaymentReceipt $receipt)
+    {
+        abort_unless(OfflinePaymentTrace::canAccess($request->user(), $receipt->booking, false), 403);
+        abort_unless($receipt->proof_path && Storage::disk('local')->exists($receipt->proof_path), 404);
+        return Storage::disk('local')->download($receipt->proof_path, $receipt->proof_name, [
+            'Content-Type' => $receipt->proof_mime,
+            'Cache-Control' => 'no-store, private', 'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 }

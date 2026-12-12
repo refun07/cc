@@ -4,21 +4,23 @@ import {
   Plus, ReceiptText, Trash2, UserRound, X,
 } from "lucide-react";
 import {
-  adminCreateBooking, coordinatorCreateBooking, getAvailability, getCentre, getCentres, ownerFloors,
+  adminCreateBooking, areaCreateBooking, coordinatorCreateBooking, getAvailability, getCentre, getCentres, ownerFloors,
   ownerCreateBooking, ownerProfile, quoteBooking,
 } from "../services/api";
 import { taka } from "../lib/format";
+import BillBreakdown from "./BillBreakdown";
 import { clientKey } from "../lib/clientKey";
+import LanguageSwitcher from "./LanguageSwitcher";
 import { addCalendarDays } from "../lib/bookingDates";
 import { toast } from "../store/toastStore";
 import AvailabilityCalendarPicker from "./AvailabilityCalendarPicker";
 
 const SESSIONS = [
-  ["full_day", "Full day"],
-  ["half_day_morning", "Morning half-day"],
-  ["half_day_evening", "Evening half-day"],
+  ["half_day_morning", "Morning"],
+  ["half_day_evening", "Evening"],
+  ["full_day", "Full Day"],
 ];
-const METHODS = ["Cash", "Bank Transfer"];
+const METHODS = ["Cash", "Bank Transfer", "bKash"];
 const EVENT_TYPES = ["Wedding", "Reception", "Corporate event", "Conference", "Seminar", "Birthday", "Community programme", "Other"];
 const EMPTY_CENTRES = [];
 const newScheduleRow = (date = "", session_type = "full_day") => ({ key: clientKey(), date, session_type });
@@ -35,7 +37,8 @@ const initialForm = (mode) => ({
   booking_dates: [newScheduleRow()],
   guest_count: 100,
   payment_mode: mode === "coordinator" ? "none" : mode === "owner" ? "advance" : "full",
-  payment_method: "Cash",
+  payment_method: mode === "owner" ? "Bank Transfer" : "Cash",
+  external_reference: "",
   custom_payment_amount: "",
   has_adjustment: false,
   adjustment_type: "discount",
@@ -45,6 +48,7 @@ const initialForm = (mode) => ({
 });
 
 export default function FlexibleBookingModal({ open, onClose, onCreated, mode, assignedCentres = EMPTY_CENTRES }) {
+  const operationalDesk = ["area", "caretaker"].includes(mode);
   const [form, setForm] = useState(() => initialForm(mode));
   const [centres, setCentres] = useState([]);
   const [selectedCentre, setSelectedCentre] = useState(null);
@@ -78,7 +82,7 @@ export default function FlexibleBookingModal({ open, onClose, onCreated, mode, a
         })
         .catch(() => toast.error("Could not load centre booking options."))
         .finally(() => setContextBusy(false));
-    } else if (mode === "coordinator") {
+    } else if (["coordinator", "caretaker", "area"].includes(mode)) {
       setCentres(assignedCentres);
       setContextBusy(false);
     } else {
@@ -247,14 +251,15 @@ export default function FlexibleBookingModal({ open, onClose, onCreated, mode, a
       adjustment_reason: adjustmentAmount ? form.adjustment_reason.trim() : null,
       notes: form.notes.trim() || null,
       mark_paid: form.payment_mode !== "none",
-      payment_option: form.payment_mode === "full" ? "full" : "advance",
+      payment_option: operationalDesk || mode === "coordinator" || form.payment_mode === "full" ? "full" : "advance",
       payment_method: form.payment_method,
+      external_reference: form.external_reference.trim() || null,
       custom_payment_amount: form.payment_mode === "custom" ? paymentAmount : null,
     };
 
     setBusy(true);
     try {
-      const booking = mode === "admin" ? await adminCreateBooking(payload) : mode === "coordinator" ? await coordinatorCreateBooking(payload) : await ownerCreateBooking(payload);
+      const booking = mode === "admin" ? await adminCreateBooking(payload) : mode === "area" ? await areaCreateBooking(payload) : ["coordinator", "caretaker"].includes(mode) ? await coordinatorCreateBooking(payload) : await ownerCreateBooking(payload);
       toast.success(`Booking ${booking.booking_no} created.`);
       onCreated?.();
       onClose();
@@ -267,6 +272,7 @@ export default function FlexibleBookingModal({ open, onClose, onCreated, mode, a
   return (
     <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/65 p-2 backdrop-blur-sm sm:p-5" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
       <form onSubmit={submit} className="relative flex max-h-[96dvh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:rounded-3xl" role="dialog" aria-modal="true" aria-labelledby="booking-modal-title">
+        <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-6"><LanguageSwitcher /></div>
         <header className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-4 sm:px-6">
           <div>
             <h2 id="booking-modal-title" className="flex items-center gap-2 font-display text-xl font-bold text-slate-950 sm:text-2xl"><CalendarPlus className="h-6 w-6 text-brand-600" /> New booking</h2>
@@ -342,7 +348,7 @@ export default function FlexibleBookingModal({ open, onClose, onCreated, mode, a
                 <Field label="Guests per date" required full><div className="flex flex-wrap gap-2">{[50, 100, 200, 300].filter((count) => !effCapacity || count <= effCapacity).map((count) => <button key={count} type="button" onClick={() => setForm((current) => ({ ...current, guest_count: count }))} aria-pressed={Number(form.guest_count) === count} className={`min-h-10 rounded-lg border px-3 text-sm font-semibold ${Number(form.guest_count) === count ? "border-brand-600 bg-brand-50 text-brand-700" : "border-slate-200 text-slate-600 hover:border-brand-300"}`}>{count}</button>)}</div><input type="number" className="input mt-2 min-h-11" min="1" max={effCapacity || undefined} value={form.guest_count} onChange={set("guest_count")} required /><Help>{effCapacity ? `${selectedFloor ? `${selectedFloor.name} capacity` : "Venue capacity"}: ${Number(effCapacity).toLocaleString()} guests.` : "Enter the expected attendance for each date."}</Help></Field>
               </Section>
 
-              {mode !== "coordinator" && <Section icon={BadgeDollarSign} title="Manual adjustment">
+              {mode !== "coordinator" && !operationalDesk && <Section icon={BadgeDollarSign} title="Manual adjustment">
                 <label className="col-span-full flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 px-4 py-3">
                   <span><span className="block text-sm font-semibold text-slate-800">Add a discount or extra charge</span><span className="block text-xs text-slate-500">The reason is stored on the booking for auditability.</span></span>
                   <input type="checkbox" checked={form.has_adjustment} onChange={set("has_adjustment")} className="h-5 w-5 accent-brand-600" />
@@ -367,19 +373,18 @@ export default function FlexibleBookingModal({ open, onClose, onCreated, mode, a
                 </div>
                 {mode !== "coordinator" && <div className="grid grid-cols-2 gap-2">
                   <PaymentChoice value="none" label="Pay later" hint="৳0 now" form={form} setForm={setForm} />
-                  <PaymentChoice value="advance" label="Advance" hint={`${quote?.advance_rate || 30}% now`} form={form} setForm={setForm} />
+                  {!operationalDesk && <PaymentChoice value="advance" label="Advance" hint={`${quote?.advance_rate || 30}% now`} form={form} setForm={setForm} />}
                   <PaymentChoice value="full" label="Full payment" hint="Clear balance" form={form} setForm={setForm} />
-                  <PaymentChoice value="custom" label="Custom amount" hint="Choose amount" form={form} setForm={setForm} />
+                  {!operationalDesk && <PaymentChoice value="custom" label="Custom amount" hint="Choose amount" form={form} setForm={setForm} />}
                 </div>}
                 {mode !== "coordinator" && form.payment_mode === "custom" && <Field label="Amount to collect now" required full><input type="number" min="1" max={quote?.total_amount || undefined} step="0.01" className={`input min-h-11 bg-white ${customPaymentInvalid ? "border-rose-400 focus:border-rose-500 focus:ring-rose-100" : ""}`} value={form.custom_payment_amount} onChange={set("custom_payment_amount")} required />{customPaymentInvalid && <p className="mt-1 text-xs font-medium text-rose-600">Enter an amount up to {taka(quote?.total_amount || 0)}.</p>}</Field>}
-                {mode !== "coordinator" && form.payment_mode !== "none" && <Field label="Payment method" required full><select className="input min-h-11 bg-white" value={form.payment_method} onChange={set("payment_method")}>{METHODS.map((method) => <option key={method}>{method}</option>)}</select></Field>}
+                {mode !== "coordinator" && form.payment_mode !== "none" && <Field label="Payment method" required full><select className="input min-h-11 bg-white" value={form.payment_method} onChange={set("payment_method")}>{METHODS.filter((method) => operationalDesk ? method === "Cash" : mode === "owner" ? method !== "Cash" : true).map((method) => <option key={method}>{method}</option>)}</select></Field>}
+                {form.payment_mode !== "none" && <Field label="Bank slip / transaction reference" required={form.payment_method !== "Cash"} full><input value={form.external_reference} onChange={set("external_reference")} maxLength={255} required={form.payment_method !== "Cash"} className="input min-h-11 bg-white" /></Field>}
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-4" aria-live="polite">
                   <div className="mb-3 flex items-center justify-between"><span className="text-xs font-bold uppercase tracking-wider text-slate-400">Price summary</span>{quoteBusy && <span className="text-xs text-slate-400">Updating…</span>}</div>
                   {quoteError ? <p className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{quoteError}</p> : !quote ? <p className="py-8 text-center text-sm text-slate-400">Select a centre and package to calculate pricing.</p> : <div className="space-y-2 text-sm">
-                    <MoneyRow label={`Venue · ${quote.date_count || 1} date${Number(quote.date_count || 1) > 1 ? "s" : ""}`} value={quote.venue_amount} />
-                    <MoneyRow label={`Service fee · ${quote.commission_rate}%`} value={quote.service_charge} />
-                    <MoneyRow label="VAT" value={quote.vat_amount} />
+                    <BillBreakdown value={quote} />
                     {!!Number(quote.adjustment_amount) && <MoneyRow label={Number(quote.adjustment_amount) < 0 ? "Discount" : "Extra charge"} value={quote.adjustment_amount} accent={Number(quote.adjustment_amount) < 0 ? "discount" : "charge"} signed />}
                     <div className="border-t border-slate-200 pt-2"><MoneyRow label="Booking total" value={quote.total_amount} strong /></div>
                     <div className="mt-3 rounded-xl bg-emerald-50 p-3 text-emerald-900"><MoneyRow label="Collecting now" value={paymentAmount} strong /></div>
@@ -399,13 +404,14 @@ export default function FlexibleBookingModal({ open, onClose, onCreated, mode, a
         {/* Preview / confirmation step */}
         {preview && (
           <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-sm" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) setPreview(false); }}>
-            <div className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div role="dialog" aria-modal="true" aria-label="Confirm new booking" className="flex max-h-full w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+              <div className="flex shrink-0 justify-end px-5 pt-2"><LanguageSwitcher /></div>
               <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
                 <div>
                   <h3 className="font-display text-lg font-bold text-slate-900">Confirm new booking</h3>
                   <p className="text-xs text-slate-500">Review the details before creating.</p>
                 </div>
-                <button type="button" onClick={() => setPreview(false)} disabled={busy} className="grid h-9 w-9 place-items-center rounded-full text-slate-400 hover:bg-slate-100 disabled:opacity-50"><X className="h-5 w-5" /></button>
+                <button type="button" aria-label="Close booking preview" onClick={() => setPreview(false)} disabled={busy} className="grid h-11 w-11 place-items-center rounded-full text-slate-400 hover:bg-slate-100 disabled:opacity-50"><X className="h-5 w-5" /></button>
               </div>
 
               <div className="flex-1 overflow-y-auto px-5 py-4 text-sm">
@@ -425,9 +431,7 @@ export default function FlexibleBookingModal({ open, onClose, onCreated, mode, a
 
                 {quote && (
                   <div className="space-y-1 rounded-xl border border-slate-200 p-3">
-                    <div className="flex justify-between text-slate-600"><span>Venue</span><span>{taka(quote.venue_amount)}</span></div>
-                    <div className="flex justify-between text-slate-600"><span>Service charge</span><span>{taka(quote.service_charge)}</span></div>
-                    <div className="flex justify-between text-slate-600"><span>VAT</span><span>{taka(quote.vat_amount)}</span></div>
+                    <BillBreakdown value={quote} />
                     <div className="mt-1 flex justify-between border-t border-slate-100 pt-1 text-base font-extrabold text-slate-900"><span>Total</span><span>{taka(quote.total_amount)}</span></div>
                   </div>
                 )}

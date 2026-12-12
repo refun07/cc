@@ -82,19 +82,19 @@ class EkpayPaymentTest extends TestCase
         $this->fakeGateway('999.00');
         $url = $this->withToken($this->customer->api_token)->postJson('/api/payments/initiate', [
             'booking_no' => $this->booking->booking_no,
-            'payment_option' => 'advance',
+            'payment_option' => 'full',
         ])->assertOk()->json('redirect_url');
         $attempt = PaymentAttempt::firstOrFail();
         $this->assertMatchesRegularExpression('/^ICCMS[A-Z0-9]{23}$/', $attempt->transaction_id);
         Http::assertSent(fn ($request) => str_ends_with($request->url(), '/v1/merchant-api')
             && $request['mac_addr'] === '103.30.30.193');
         $this->assertStringStartsWith('https://sandbox.ekpay.gov.bd/ekpaypg/v1?', $url);
-        $this->assertSame(30000, EkpayPayments::cents($attempt->amount));
+        $this->assertSame(100000, EkpayPayments::cents($attempt->amount));
         $this->assertNotSame('test-token-12345678901234567890', $attempt->getRawOriginal('secure_token'));
         $this->assertSame(0, EkpayPayments::cents($this->booking->fresh()->paid_amount));
 
         $this->postJson('/api/payments/ekpay/ipn', [
-            'trnx_info' => ['mer_trnx_id' => $attempt->transaction_id, 'trnx_amt' => '300.00'],
+            'trnx_info' => ['mer_trnx_id' => $attempt->transaction_id, 'trnx_amt' => '1000.00'],
             'msg_code' => '1020',
         ])->assertOk();
         $this->get('/api/payments/ekpay/return/success?trnsId='.$attempt->transaction_id)
@@ -105,10 +105,10 @@ class EkpayPaymentTest extends TestCase
 
     public function test_verified_payment_is_applied_once_after_gateway_search(): void
     {
-        $this->fakeGateway('300.00');
+        $this->fakeGateway('1000.00');
         $this->withToken($this->customer->api_token)->postJson('/api/payments/initiate', [
             'booking_no' => $this->booking->booking_no,
-            'payment_option' => 'advance',
+            'payment_option' => 'full',
         ])->assertOk();
         $attempt = PaymentAttempt::firstOrFail();
 
@@ -118,13 +118,66 @@ class EkpayPaymentTest extends TestCase
         $this->get('/api/payments/ekpay/return/success?trnsId='.$attempt->transaction_id)
             ->assertRedirect('/booking/'.$this->booking->booking_no.'?payment=paid');
 
-        $this->assertSame(30000, EkpayPayments::cents($this->booking->fresh()->paid_amount));
-        $this->assertSame(70000, EkpayPayments::cents($this->booking->fresh()->due_amount));
+        $this->assertSame(100000, EkpayPayments::cents($this->booking->fresh()->paid_amount));
+        $this->assertSame(0, EkpayPayments::cents($this->booking->fresh()->due_amount));
+        $this->assertSame('confirmed', $this->booking->fresh()->status);
         $this->assertSame('paid', $attempt->fresh()->status);
         $this->assertDatabaseCount('payments', 1);
-        $this->assertDatabaseHas('payments', ['booking_id' => $this->booking->id, 'amount' => 300]);
+        $this->assertDatabaseHas('payments', ['booking_id' => $this->booking->id, 'amount' => 1000]);
         $this->assertDatabaseCount('payment_receipts', 1);
-        $this->assertDatabaseHas('payment_receipts', ['booking_id' => $this->booking->id, 'amount' => 300, 'source' => 'ekpay']);
+        $this->assertDatabaseHas('payment_receipts', ['booking_id' => $this->booking->id, 'amount' => 1000, 'source' => 'ekpay']);
+    }
+
+    public function test_advance_is_rejected_by_both_api_and_service(): void
+    {
+        Http::preventStrayRequests();
+        $this->withToken($this->customer->api_token)->postJson('/api/payments/initiate', [
+            'booking_no' => $this->booking->booking_no, 'payment_option' => 'advance',
+        ])->assertUnprocessable()->assertJsonValidationErrors('payment_option');
+        try {
+            app(EkpayPayments::class)->start($this->booking, 'advance');
+            $this->fail('Service accepted an advance.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertArrayHasKey('payment_option', $exception->errors());
+        }
+        $this->assertDatabaseCount('payment_attempts', 0);
+        Http::assertNothingSent();
+    }
+
+    public function test_verified_legacy_partial_payment_is_recorded_but_not_auto_confirmed(): void
+    {
+        $attempt = $this->booking->paymentAttempts()->create([
+            'transaction_id' => 'ICCMS'.str_repeat('P', 23), 'amount' => '300.00', 'status' => 'pending', 'initiated_at' => now(),
+        ]);
+        $this->fakeGateway('300.00');
+        $this->postJson('/api/payments/ekpay/ipn', ['trnx_info' => ['mer_trnx_id' => $attempt->transaction_id]])->assertOk();
+        $this->assertSame('payment_pending', $this->booking->fresh()->status);
+        $this->assertSame(70000, EkpayPayments::cents($this->booking->fresh()->due_amount));
+        $this->assertDatabaseCount('payment_receipts', 1);
+    }
+
+    public function test_partial_cash_does_not_auto_confirm_and_full_balance_does(): void
+    {
+        $service = app(\App\Services\BookingService::class);
+        $service->applyPayment($this->booking, 'Cash', 'custom', 400);
+        $this->assertSame('payment_pending', $this->booking->fresh()->status);
+        $service->applyPayment($this->booking, 'Cash', 'full');
+        $this->assertSame('confirmed', $this->booking->fresh()->status);
+        $this->assertSame(0, EkpayPayments::cents($this->booking->fresh()->due_amount));
+    }
+
+    public function test_stale_failed_callback_cannot_downgrade_a_verified_payment(): void
+    {
+        $attempt = $this->booking->paymentAttempts()->create([
+            'transaction_id' => 'ICCMS'.str_repeat('R', 23), 'amount' => '1000.00', 'status' => 'pending', 'initiated_at' => now(),
+        ]);
+        $stale = $attempt->fresh();
+        $this->fakeGateway('1000.00');
+        app(EkpayPayments::class)->reconcile($attempt);
+        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::fake(fn () => Http::response(['msg_code' => '1022'], 200));
+        $this->assertSame('paid', app(EkpayPayments::class)->reconcile($stale));
+        $this->assertSame('confirmed', $this->booking->fresh()->status);
     }
 
     public function test_offline_then_online_preserves_both_receipts_and_duplicate_callbacks(): void
@@ -182,7 +235,7 @@ class EkpayPaymentTest extends TestCase
             ->assertOk()->assertJsonPath('online_available', false);
         $this->customer->update(['status' => 'active']);
         $this->withToken($this->customer->api_token)->getJson('/api/payments/availability')
-            ->assertOk()->assertJsonPath('online_available', true);
+            ->assertOk()->assertJsonPath('online_available', true)->assertJsonPath('sandbox', true);
         $this->withToken($this->customer->api_token)->postJson('/api/payments/initiate', [
             'booking_no' => $this->booking->booking_no,
         ])->assertOk()->assertJsonStructure(['redirect_url']);

@@ -7,8 +7,10 @@ import { taka, sessionLabel } from "../lib/format";
 import { useAuthStore } from "../store/authStore";
 import { toast } from "../store/toastStore";
 import FlexibleBookingModal from "../components/FlexibleBookingModal";
+import CashCollectionButton from "../components/CashCollectionButton";
+import PaymentHistory from "../components/PaymentHistory";
 
-export default function CoordinatorDashboard({ embedded = false }) {
+export default function CoordinatorDashboard({ embedded = false, refreshKey = null }) {
   const { user, logout, setAuth } = useAuthStore();
   const [form, setForm] = useState({ phone: "", password: "" });
   const [data, setData] = useState(null);
@@ -27,9 +29,9 @@ export default function CoordinatorDashboard({ embedded = false }) {
 
   useEffect(() => {
     if (["project_coordinator", "caretaker"].includes(user?.role)) load();
-    // Reload when the signed-in account or booking page changes.
+    // Parent overview updates also refresh embedded rows after caretaker reports.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, user?.role, page]);
+  }, [user?.id, user?.role, page, refreshKey]);
 
   const signIn = async (event) => {
     event.preventDefault();
@@ -109,21 +111,21 @@ export default function CoordinatorDashboard({ embedded = false }) {
           <div className="mt-3 overflow-x-auto border-y border-slate-200 bg-white"><table className="w-full min-w-[480px] text-left text-sm"><thead className="bg-slate-50 text-slate-500"><tr><th className="px-4 py-3">Centre</th><th className="px-4 py-3">Area</th><th className="px-4 py-3">Capacity</th><th className="px-4 py-3">Status</th></tr></thead><tbody>{data.centres.map((centre) => <tr key={centre.id} className="border-t border-slate-100"><td className="px-4 py-3"><Link to={`/centres/${centre.slug}`} className="font-semibold text-brand-700 hover:underline">{centre.name}</Link></td><td className="px-4 py-3">{centre.area}</td><td className="px-4 py-3">{centre.capacity}</td><td className="px-4 py-3 capitalize">{centre.status}</td></tr>)}</tbody></table>{data.centres.length === 0 && <p className="p-4 text-sm text-slate-500">No centres assigned.</p>}</div>
         </section>}
         {can("bookings.view") && <section><h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><CalendarCheck className="h-5 w-5" /> Today's events <span className="text-sm font-normal text-slate-500">{data.today}</span></h2>
-          <CoordinatorBookingTable rows={data.today_bookings} onDetails={setDetails} onNote={(booking) => { setEditingNote(booking.booking_no); setNote(booking.notes || ""); }} canNote={can("bookings.note")} empty="No events scheduled today." />
+          <CoordinatorBookingTable rows={data.today_bookings} onDetails={setDetails} onNote={(booking) => { setEditingNote(booking.booking_no); setNote(booking.notes || ""); }} canNote={can("bookings.note")} canCash={user.role === "caretaker" && can("bookings.create")} onRecorded={load} empty="No events scheduled today." />
         </section>}
         {can("bookings.view") && <section><h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><CalendarCheck className="h-5 w-5" /> Bookings</h2>
-          <CoordinatorBookingTable rows={data.bookings.data} onDetails={setDetails} onNote={(booking) => { setEditingNote(booking.booking_no); setNote(booking.notes || ""); }} canNote={can("bookings.note")} empty="No bookings in assigned centres." />
+          <CoordinatorBookingTable rows={data.bookings.data} onDetails={setDetails} onNote={(booking) => { setEditingNote(booking.booking_no); setNote(booking.notes || ""); }} canNote={can("bookings.note")} canCash={user.role === "caretaker" && can("bookings.create")} onRecorded={load} empty="No bookings in assigned centres." />
           <div className="mt-3 flex items-center justify-end gap-3 text-sm"><button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className="rounded-lg border px-3 py-1.5 disabled:opacity-40">Previous</button><span>Page {page}</span><button type="button" disabled={!data.bookings.next_page_url} onClick={() => setPage(page + 1)} className="rounded-lg border px-3 py-1.5 disabled:opacity-40">Next</button></div>
         </section>}
       </>}
     </div>
-    {creating && <FlexibleBookingModal open={creating} mode="coordinator" assignedCentres={data?.centres || []} onClose={() => setCreating(false)} onCreated={load} />}
+    {creating && <FlexibleBookingModal open={creating} mode={user.role === "caretaker" ? "caretaker" : "coordinator"} assignedCentres={data?.centres || []} onClose={() => setCreating(false)} onCreated={load} />}
     {editingNote && <div className="fixed inset-0 z-[1000] grid place-items-center bg-slate-950/60 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingNote(null); }}><div role="dialog" aria-modal="true" aria-label="Edit booking note" className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl"><h3 className="text-lg font-bold">Booking note · {editingNote}</h3><textarea className="input mt-4 min-h-32 w-full" maxLength={2000} value={note} onChange={(event) => setNote(event.target.value)} /><div className="mt-4 flex justify-end gap-2"><button type="button" onClick={() => setEditingNote(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button><button type="button" disabled={busy} onClick={() => saveNote(editingNote)} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save className="h-4 w-4" /> Save</button></div></div></div>}
     {details && <CoordinatorBookingDetails booking={details} busy={busy} canVerify={can("bookings.verify")} onVerify={verifyCompletion} onClose={() => setDetails(null)} />}
   </section>;
 }
 
-function CoordinatorBookingTable({ rows, canNote, onDetails, onNote, empty }) {
+function CoordinatorBookingTable({ rows, canNote, canCash, onRecorded, onDetails, onNote, empty }) {
   return <div className="mt-3 overflow-x-auto border-y border-slate-200 bg-white">
     <table className="w-full min-w-[760px] text-left text-sm">
       <thead className="bg-slate-50 text-slate-500"><tr>
@@ -141,6 +143,7 @@ function CoordinatorBookingTable({ rows, canNote, onDetails, onNote, empty }) {
         <td className="px-4 py-3">{booking.customer_name}<span className="block text-xs text-slate-500">{booking.customer_phone}</span></td>
         <td className="px-4 py-3 capitalize">{booking.status.replaceAll("_", " ")}{booking.completion_verified_at && <span className="block text-xs text-brand-700">Verified</span>}</td>
         <td className="px-4 py-3"><div className="flex items-center gap-3">
+          {canCash ? <CashCollectionButton booking={booking} onRecorded={onRecorded} /> : <PaymentHistory bookingNo={booking.booking_no} refreshKey={booking.paid_amount} />}
           <button type="button" onClick={() => onDetails(booking)} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:underline"><Eye className="h-4 w-4" /> Details</button>
           {canNote && <button type="button" onClick={() => onNote(booking)} className="text-sm font-semibold text-slate-600 hover:underline">{booking.notes ? "Edit note" : "Add note"}</button>}
         </div></td>

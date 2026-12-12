@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { datedSessionPrice } from "../lib/specialDayPrices";
+import BillBreakdown from "../components/BillBreakdown";
+import DecoratorEstimate from "../components/DecoratorEstimate";
+import { sessionTime, sessionName } from "../lib/sessionTimes";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getCentre, getCentreReviews, quoteBooking, saveCentreReview } from "../services/api";
 import { useBookingStore } from "../store/bookingStore";
@@ -8,6 +12,7 @@ import { facilityIcon } from "../lib/facilityIcons";
 import { sanitizeHtml } from "../lib/sanitizeHtml";
 import { clientKey } from "../lib/clientKey";
 import { addCalendarDays } from "../lib/bookingDates";
+import { validBookingDate, restoreBookingSelection, bookingQuoteError } from "../lib/bookingQuote";
 import { tourUrl } from "../lib/tourUrl";
 import { useT } from "../store/langStore";
 import AvailabilityCalendarPicker from "../components/AvailabilityCalendarPicker";
@@ -25,9 +30,9 @@ const EVENT_TYPES = [
 ];
 
 const SESSIONS = [
+  { value: "half_day_morning", label: "Morning", note: "Morning session" },
+  { value: "half_day_evening", label: "Evening", note: "Evening session" },
   { value: "full_day", label: "Full Day", note: "Whole-day access" },
-  { value: "half_day_morning", label: "Half Day · Morning", note: "Morning session" },
-  { value: "half_day_evening", label: "Half Day · Evening", note: "Evening session" },
 ];
 
 const newDateRow = (date = "", session_type = "") => ({ key: clientKey(), date, session_type });
@@ -59,6 +64,8 @@ export default function CentreDetail() {
   const [quote, setQuote] = useState(null);
   const [quoteError, setQuoteError] = useState("");
   const [quoting, setQuoting] = useState(false);
+  const [quoteRetry, setQuoteRetry] = useState(0);
+  const [draftNotice, setDraftNotice] = useState(false);
   const [floorId, setFloorId] = useState(null);
   const [reviews, setReviews] = useState([]);
   const [nextReviewPage, setNextReviewPage] = useState(null);
@@ -83,17 +90,23 @@ export default function CentreDetail() {
       setGuestCount(Math.min(100, firstFloor?.capacity || c.capacity));
       const saved = useBookingStore.getState().draft;
       if (bookingMode && saved?.centre?.slug === slug) {
-        setFloorId(saved.floorId ?? firstFloor?.id ?? null);
-        setGuestCount(saved.guestCount);
+        const restored = restoreBookingSelection(saved, c);
+        setFloorId(restored.floorId);
+        setGuestCount(restored.guestCount);
+        setDraftNotice(restored.changed);
         setEventType(saved.eventType);
         setDecoratorId(saved.decoratorId == null ? "" : String(saved.decoratorId));
-        setBookingDates(saved.bookingDates?.length
-          ? saved.bookingDates.map((row) => newDateRow(row.date, saved.sessionSelectionVersion === 1 ? row.session_type : ""))
-          : [newDateRow(saved.eventDate, saved.sessionSelectionVersion === 1 ? saved.sessionType : "")]);
+        setBookingDates(restored.rows.map(row => newDateRow(row.date, row.session_type)));
       }
     }).catch((error) => { if (active) setLoadError({ status: error.response?.status }); });
     return () => { active = false; };
   }, [slug, bookingMode, loadRetry]);
+
+  useEffect(() => {
+    if (centre && !bookingMode && location.hash === '#decorators') {
+      document.getElementById('decorators')?.scrollIntoView({ block: 'start' });
+    }
+  }, [centre, bookingMode, location.hash]);
 
   useEffect(() => {
     getCentreReviews(slug).then((result) => {
@@ -130,11 +143,13 @@ export default function CentreDetail() {
   const floors = centre?.floors || [];
   const selectedFloor = floors.find((f) => f.id === floorId) || null;
   const effCapacity = selectedFloor?.capacity || centre?.capacity || 0;
-  const effHalfDay = selectedFloor?.half_day_price ?? centre?.half_day_price;
-  const effFullDay = selectedFloor?.full_day_price ?? centre?.full_day_price;
+  const pricingDate = bookingDates.find((r) => r.key === activeKey)?.date || bookingDates[0]?.date;
+  const effMorning = datedSessionPrice(centre, selectedFloor, 'half_day_morning', pricingDate);
+  const effEvening = datedSessionPrice(centre, selectedFloor, 'half_day_evening', pricingDate);
+  const effFullDay = datedSessionPrice(centre, selectedFloor, 'full_day', pricingDate);
 
   const validSchedule = useMemo(
-    () => bookingDates.filter((r) => r.date && SESSIONS.some((s) => s.value === r.session_type)).map(({ date, session_type }) => ({ date, session_type })),
+    () => bookingDates.filter((r) => validBookingDate(r.date) && SESSIONS.some((s) => s.value === r.session_type)).map(({ date, session_type }) => ({ date, session_type })),
     [bookingDates]
   );
   const scheduleKey = useMemo(() => JSON.stringify(validSchedule), [validSchedule]);
@@ -156,12 +171,12 @@ export default function CentreDetail() {
         booking_dates: validSchedule,
       })
         .then((result) => { if (active) setQuote(result); })
-        .catch(() => { if (active) setQuoteError("Could not calculate the booking price. Please try again."); })
+        .catch((error) => { if (active) setQuoteError(bookingQuoteError(error, lang)); })
         .finally(() => { if (active) setQuoting(false); });
     }, 250);
     return () => { active = false; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [centre, guestCount, scheduleKey, floorId, bookingDates.length]);
+  }, [centre, guestCount, scheduleKey, floorId, bookingDates.length, quoteRetry, lang]);
 
   // Keep the guest count inside the selected floor's capacity.
   useEffect(() => {
@@ -179,7 +194,7 @@ export default function CentreDetail() {
 
   const dateList = bookingDates.map((r) => r.date).filter(Boolean);
   const hasDuplicates = new Set(dateList).size !== dateList.length;
-  const hasEmptyRow = bookingDates.some((r) => !r.date || !SESSIONS.some((s) => s.value === r.session_type));
+  const hasEmptyRow = bookingDates.some((r) => !validBookingDate(r.date) || !SESSIONS.some((s) => s.value === r.session_type));
 
   useEffect(() => {
     if (bookingMode) window.scrollTo({ top: 0, behavior: "instant" });
@@ -202,8 +217,10 @@ export default function CentreDetail() {
     ? centre.images.map((i) => i.image_path)
     : [centre.cover_image];
 
-  const updateRow = (key, field, value) =>
+  const updateRow = (key, field, value) => {
+    setDraftNotice(false);
     setBookingDates((rows) => rows.map((r) => (r.key === key ? { ...r, [field]: value } : r)));
+  };
   const removeRow = (key) =>
     setBookingDates((rows) => (rows.length > 1 ? rows.filter((r) => r.key !== key) : rows));
   const addRow = () => {
@@ -225,7 +242,7 @@ export default function CentreDetail() {
       return;
     }
     if (!quote || quoting) {
-      setQuoteError("Could not calculate the booking price. Please try again.");
+      if (!quoteError && !quoting) setQuoteError(bookingQuoteError(null, lang));
       return;
     }
     setDateError(false);
@@ -402,12 +419,13 @@ export default function CentreDetail() {
           </Section>
 
           {/* Session packages */}
-          <Section title="Session packages">
-            <div className="grid sm:grid-cols-2 gap-3">
-              <PriceTile label="Half Day" price={effHalfDay} note={selectedFloor ? `${selectedFloor.name} · morning or evening` : "Morning or evening"} />
+          {bookingMode && <Section title="Session packages">
+            <div className="grid sm:grid-cols-3 gap-3">
+              <PriceTile label="Morning" price={effMorning} note={selectedFloor?.name || "Morning session"} />
+              <PriceTile label="Evening" price={effEvening} note={selectedFloor?.name || "Evening session"} />
               <PriceTile label="Full Day" price={effFullDay} note={selectedFloor ? `${selectedFloor.name} · entire day` : "Entire day access"} />
             </div>
-          </Section>
+          </Section>}
 
           <Section id="decorators" title="Decorators">
             {centre.decorators?.length > 2 && <label className="relative mb-4 block max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><input className="input w-full pl-10" value={decoratorQuery} onChange={(event) => setDecoratorQuery(event.target.value)} placeholder="Search decorator or area" /></label>}
@@ -416,6 +434,7 @@ export default function CentreDetail() {
                 <h3 className="font-bold text-slate-900">{decorator.name}</h3>
                 <p className="mt-1 inline-flex items-start gap-1.5 text-sm text-slate-600"><MapPin className="mt-0.5 h-4 w-4 shrink-0" />{decorator.service_area}{decorator.address ? ` · ${decorator.address}` : ""}</p>
                 {decorator.description && <p className="mt-3 flex-1 whitespace-pre-wrap text-sm leading-6 text-slate-600">{decorator.description}</p>}
+                {decorator.estimate_items?.length > 0 && <div className="mt-3 border-t border-slate-100 pt-3"><DecoratorEstimate items={decorator.estimate_items} /></div>}
                 <a href={`tel:${decorator.phone}`} className="mt-4 inline-flex min-h-10 items-center gap-2 self-start rounded-lg bg-brand-50 px-3 text-sm font-semibold text-brand-700 hover:bg-brand-100"><Phone className="h-4 w-4" />{decorator.phone}</a>
               </div>)}
               {centre.decorators.length > 2 && !centre.decorators.some((decorator) => `${decorator.name} ${decorator.service_area} ${decorator.address || ""}`.toLowerCase().includes(decoratorQuery.trim().toLowerCase())) && <p className="text-sm text-slate-500">No decorators match this area.</p>}
@@ -443,8 +462,8 @@ export default function CentreDetail() {
           <Section title="Booking policies">
             <ul className="text-sm text-slate-600 space-y-1.5 list-disc pl-5">
               <li>A full-day booking blocks the entire date; half-day blocks only the chosen session.</li>
-              <li>Booking requests are reviewed by the centre owner before confirmation.</li>
-              <li>VAT (7.5%) and service charge (5%) are applied automatically.</li>
+              <li>{lang === "bn" ? "আপনার বুকিং নিশ্চিত করার আগে, ভার্চুয়াল ট্যুরের মাধ্যমে জায়গাটি ঘুরে দেখুন এবং আপনার বুকিং নিশ্চিত করুন।" : "Before confirming your booking, explore the venue through the virtual tour, then confirm your booking."}</li>
+              <li>{lang === 'bn' ? 'দেখানো মোট বিলে প্রযোজ্য কর ও চার্জ অন্তর্ভুক্ত। বুকিংয়ের আগে খরচের বিবরণ দেখে নিন।' : 'The total includes applicable taxes and charges. Review the itemized bill before booking.'}</li>
               <li>Reusable décor is returned to inventory after the event.</li>
             </ul>
           </Section>
@@ -460,6 +479,7 @@ export default function CentreDetail() {
             </div>
 
             <div className="mt-4 space-y-3">
+              {draftNotice && <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">{lang === 'bn' ? 'পুরোনো খসড়ার কিছু তারিখ বা ফ্লোর আর প্রযোজ্য নয়। তারিখ ও সেশন আবার বেছে নিন।' : 'Some saved dates or floors are no longer valid. Please choose your dates and sessions again.'}</p>}
               <div hidden={detailsStep}>
                 <h2 className="mb-3 text-lg font-bold text-slate-900">{lang === "bn" ? "১. তারিখ ও সেশন" : "1. Date and session"}</h2>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -520,6 +540,7 @@ export default function CentreDetail() {
                               <label key={s.value} className={`flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-md border px-1 py-2 text-center text-sm font-semibold ${row.session_type === s.value ? "border-brand-600 bg-brand-100 text-brand-800" : "border-slate-300 bg-white text-slate-700 hover:border-brand-500"}`}>
                                 <input type="radio" name={`session-${row.key}`} value={s.value} checked={row.session_type === s.value} required onChange={() => { setActiveKey(row.key); updateRow(row.key, "session_type", s.value); setDateError(false); }} className="h-4 w-4 accent-emerald-700" />
                                 {lang === "bn" ? ({ full_day: "পুরো দিন", half_day_morning: "সকাল", half_day_evening: "সন্ধ্যা" })[s.value] : s.label.replace("Half Day · ", "")}
+                                <span className="text-[10px] font-normal leading-4" data-no-translate>{sessionTime(s.value, lang)}</span>
                               </label>
                             ))}
                           </div>
@@ -564,15 +585,15 @@ export default function CentreDetail() {
                         key={f.id}
                         type="button"
                         onClick={() => setFloorId(f.id)}
-                        className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition ${floorId === f.id ? "border-brand-500 bg-brand-50 ring-1 ring-brand-500" : "border-slate-200 hover:bg-slate-50"}`}
+                        className={`flex w-full flex-col items-stretch gap-2 rounded-xl border px-3 py-2.5 text-left transition ${floorId === f.id ? "border-brand-500 bg-brand-50 ring-1 ring-brand-500" : "border-slate-200 hover:bg-slate-50"}`}
                       >
                         <span className="min-w-0">
                           <span className="block truncate text-sm font-semibold text-slate-800">{f.name}</span>
                           <span className="block text-[11px] text-slate-400">{lang === "bn" ? "সর্বোচ্চ " : "up to "}{f.capacity} {lang === "bn" ? "অতিথি" : "guests"}{f.description ? ` · ${f.description}` : ""}</span>
                         </span>
-                        <span className="shrink-0 text-right">
-                          <span className="block text-sm font-bold text-slate-900">৳{Number(f.full_day_price).toLocaleString()}</span>
-                          <span className="block text-[10px] text-slate-400">full day</span>
+                        <span className="text-[11px] text-slate-500" data-no-translate>{lang === 'bn' ? 'হলভাড়া · অন্যান্য খরচ ও ভ্যাট আলাদা' : 'Hall rent · other charges and VAT extra'}</span>
+                        <span className="grid grid-cols-3 gap-2 border-t border-slate-200 pt-2">
+                          {[["Morning", "সকাল", datedSessionPrice(centre, f, 'half_day_morning', pricingDate)], ["Evening", "সন্ধ্যা", datedSessionPrice(centre, f, 'half_day_evening', pricingDate)], ["Full Day", "পুরো দিন", datedSessionPrice(centre, f, 'full_day', pricingDate)]].map(([en, bn, price]) => <span key={en} className="min-w-0"><span className="block text-[10px] text-slate-500">{lang === "bn" ? bn : en}</span><span className="block break-words text-xs font-bold tabular-nums text-slate-900">{taka(price)}</span></span>)}
                         </span>
                       </button>
                     ))}
@@ -614,7 +635,8 @@ export default function CentreDetail() {
                 </select>
                 {!centre.decorators?.length && !(centre.decorator_name && centre.decorator_phone) && <p className="mt-1 text-xs text-slate-500">{lang === "bn" ? "এই সেন্টারে এখনো ডেকরেটর যোগ করা হয়নি।" : "No decorators have been added for this centre yet."}</p>}
                 {decoratorId !== "" && <p className="mt-1 text-xs text-slate-600">{lang === "bn" ? "যোগাযোগ: " : "Contact: "}{decoratorId === "0" ? centre.decorator_phone : centre.decorators?.find((item) => String(item.id) === decoratorId)?.phone}</p>}
-                {centre.decorators?.length > 0 && <a href="#decorators" className="mt-1 inline-block text-xs font-semibold text-brand-700 hover:underline">{lang === "bn" ? "ডেকরেটরের বিস্তারিত দেখুন" : "View decorator details"}</a>}
+                {centre.decorators?.length > 0 && <a href={`/centres/${centre.slug}#decorators`} className="mt-1 inline-block text-xs font-semibold text-brand-700 hover:underline">{lang === "bn" ? "ডেকরেটরের বিস্তারিত দেখুন" : "View decorator details"}</a>}
+                {decoratorId !== '' && <div className="mt-3"><DecoratorEstimate items={centre.decorators?.find(item => String(item.id) === decoratorId)?.estimate_items || []} /></div>}
               </div>
               </div>
               </div>
@@ -622,9 +644,7 @@ export default function CentreDetail() {
 
             {/* Live breakdown */}
             <div hidden={!detailsStep} className="mt-4 rounded-xl bg-slate-50 p-3 text-sm space-y-1.5">
-              <Row label={`Venue${quote?.date_count > 1 ? ` · ${quote.date_count} dates` : ` (${sessionLabel(validSchedule[0]?.session_type || "full_day")})`}`} value={quote?.venue_amount} loading={quoting} />
-              <Row label="Service charge (5%)" value={quote?.service_charge} loading={quoting} />
-              <Row label="VAT (7.5%)" value={quote?.vat_amount} loading={quoting} />
+              {quote && <BillBreakdown value={quote} />}
               <div className="border-t border-slate-200 pt-1.5 flex justify-between font-extrabold text-slate-900">
                 <span>Total payable</span>
                 <span>{quote ? taka(quote.total_amount) : "—"}</span>
@@ -636,7 +656,7 @@ export default function CentreDetail() {
                 <CalendarDays className="h-4 w-4" /> {hasDuplicates ? "Remove duplicate dates to continue." : lang === "bn" ? "প্রতিটি দিনের তারিখ ও সেশন নির্বাচন করুন।" : "Select a date and session for every day to continue."}
               </div>
             )}
-            {quoteError && <p role="alert" className="mt-3 text-sm text-red-700">{quoteError}</p>}
+            {quoteError && <div role="alert" className="mt-3 text-sm text-red-700"><p>{quoteError}</p><button type="button" disabled={quoting} onClick={() => setQuoteRetry(value => value + 1)} className="mt-2 min-h-11 rounded-md border border-red-200 px-3 font-semibold disabled:opacity-50">{lang === 'bn' ? 'আবার চেষ্টা করুন' : 'Retry calculation'}</button></div>}
 
             <button
               onClick={proceed}
@@ -651,8 +671,7 @@ export default function CentreDetail() {
           </div>
           ) : (
             <div className="border-t border-slate-200 pt-4 lg:border-t-0 lg:pt-0">
-              <p className="text-sm text-slate-500">{lang === "bn" ? "শুরু" : "Starting from"}</p>
-              <p className="mt-1 text-2xl font-extrabold text-slate-900">{taka(centre.starting_price)}</p>
+              <p className="text-sm text-slate-500">{lang === "bn" ? "তারিখ ও সেশন বেছে ভাড়া দেখুন" : "Choose a date and session to view pricing"}</p>
               <button type="button" onClick={() => nav(`/centres/${centre.slug}/book`)} className="mt-4 hidden min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 font-semibold text-white hover:bg-brand-700 lg:inline-flex">{lang === "bn" ? "বুক করুন" : "Book now"}<ArrowUpRight className="h-4 w-4" /></button>
             </div>
           )}
@@ -661,8 +680,7 @@ export default function CentreDetail() {
       {!bookingMode && <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-6px_24px_rgba(15,23,42,0.08)] lg:hidden">
         <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-xs text-slate-500">{lang === "bn" ? "শুরু" : "Starting from"}</div>
-            <div className="text-lg font-extrabold tabular-nums text-slate-900">{taka(centre.starting_price)}</div>
+            <div className="text-sm text-slate-600">{lang === "bn" ? "তারিখ ও সেশন বেছে নিন" : "Choose your date and session"}</div>
           </div>
           <button type="button" onClick={() => nav(`/centres/${centre.slug}/book`)} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-brand-600 px-5 font-semibold text-white hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2">
             {lang === "bn" ? "বুক করুন" : "Book now"}<ArrowUpRight className="h-4 w-4" />
@@ -675,7 +693,7 @@ export default function CentreDetail() {
 
 function Section({ id, title, children }) {
   return (
-    <section id={id}>
+    <section id={id} className="scroll-mt-24">
       <h2 className="text-lg font-bold text-slate-900 mb-3">{title}</h2>
       {children}
     </section>

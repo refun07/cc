@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight, X, Users, Clock, PartyPopper, Lock, LockOpen
 import api, { adminCentres, adminBookings } from "../../services/api";
 import { taka, sessionLabel } from "../../lib/format";
 import { PageHead, Card, Badge, Loading } from "./ui";
+import { useT } from "../../store/langStore";
+import LanguageSwitcher from "../../components/LanguageSwitcher";
 
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SESSIONS = [
@@ -14,6 +16,8 @@ const SHORT = { full_day: "FD", half_day_morning: "AM", half_day_evening: "PM" }
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export default function AdminCalendar() {
+  const { lang } = useT();
+  const locale = lang === "bn" ? "bn-BD" : "en-US";
   const [centres, setCentres] = useState(null);
   const [slug, setSlug] = useState("");
   const [cursor, setCursor] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
@@ -108,7 +112,7 @@ export default function AdminCalendar() {
 
       <Card>
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
-          <div className="font-display text-xl font-bold text-slate-900">{cursor.toLocaleString("en-US", { month: "long", year: "numeric" })}</div>
+          <div className="font-display text-xl font-bold text-slate-900">{cursor.toLocaleString(locale, { month: "long", year: "numeric" })}</div>
           <div className="flex items-center gap-2">
             <button onClick={() => setCursor(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Today</button>
             <button onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50"><ChevronLeft className="h-4 w-4" /></button>
@@ -179,13 +183,14 @@ export default function AdminCalendar() {
       {/* Day detail modal (read-only) */}
       {selected && (
         <div className="fixed inset-0 z-[1000] flex items-end justify-center bg-slate-900/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onClick={() => setSelected(null)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+          <div role="dialog" aria-modal="true" aria-label="Day details" onClick={(e) => e.stopPropagation()} className="max-h-[96dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+            <div className="flex justify-end px-6 pt-2"><LanguageSwitcher /></div>
             <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
               <div>
-                <h2 className="font-display text-lg font-bold text-slate-900">{new Date(selected).toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" })}</h2>
+                <h2 className="font-display text-lg font-bold text-slate-900">{new Date(selected).toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}</h2>
                 <p className="text-xs text-slate-500">{selectedCentre?.name}</p>
               </div>
-              <button onClick={() => setSelected(null)} className="grid h-9 w-9 place-items-center rounded-full text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+              <button aria-label="Close" onClick={() => setSelected(null)} className="grid h-11 w-11 place-items-center rounded-full text-slate-400 hover:bg-slate-100"><X className="h-5 w-5" /></button>
             </div>
             <div className="max-h-[70vh] space-y-3 overflow-y-auto p-5">
               {bookingsFor(selected).length > 0 && (

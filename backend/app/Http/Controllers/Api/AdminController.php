@@ -89,6 +89,9 @@ class AdminController extends Controller
                 'is_verified' => (bool) $c->is_verified,
                 'rating' => (float) $c->rating,
                 'half_day_price' => (float) $c->half_day_price,
+                'morning_price' => $c->sessionPrice('half_day_morning'),
+                'evening_price' => $c->sessionPrice('half_day_evening'),
+                'full_day_price' => $c->sessionPrice('full_day'),
                 'commission_rate' => (float) $c->commission_rate,
                 'bookings_count' => $c->bookings_count,
                 'cover_image' => $c->cover_image,
@@ -111,7 +114,9 @@ class AdminController extends Controller
             'address' => ['nullable', 'string', 'max:1000'],
             'description' => ['nullable', 'string', 'max:3000'],
             'capacity' => ['required', 'integer', 'min:1'],
-            'half_day_price' => ['required', 'numeric', 'min:0'],
+            'half_day_price' => ['nullable', 'numeric', 'min:0'],
+            'morning_price' => ['required_without:half_day_price', 'nullable', 'numeric', 'min:0', 'max:9999999999.99'],
+            'evening_price' => ['required_without:half_day_price', 'nullable', 'numeric', 'min:0', 'max:9999999999.99'],
             'full_day_price' => ['required', 'numeric', 'min:0'],
             'commission_rate' => ['nullable', 'numeric', 'min:0', 'max:25'],
             'booking_prefix' => ['nullable', 'string', 'regex:/^[A-Za-z0-9]{2,12}$/'],
@@ -119,6 +124,8 @@ class AdminController extends Controller
             'cover_image' => ['nullable', 'url', 'max:1000'],
             'decorator_phone' => ['nullable', 'regex:/^01[0-9]{9}$/'],
             'decorator_name' => ['nullable', 'string', 'max:255'],
+            ...\App\Support\SpecialDayPrices::rules(),
+            ...\App\Support\BillBreakdown::rules(),
         ], [
             'booking_prefix.regex' => 'Prefix must be 2-12 letters or numbers, no spaces.',
         ]);
@@ -139,7 +146,7 @@ class AdminController extends Controller
             $suffix++;
         }
 
-        $centre = CommunityCentre::create([
+        $centre = new CommunityCentre([
             'owner_id' => $data['owner_id'] ?? null,
             'name' => $data['name'],
             'slug' => $slug,
@@ -149,10 +156,14 @@ class AdminController extends Controller
             'address' => $data['address'] ?? null,
             'description' => $data['description'] ?? null,
             'capacity' => $data['capacity'],
-            'base_price' => $data['half_day_price'],
-            'half_day_price' => $data['half_day_price'],
+            'base_price' => $data['half_day_price'] ?? min($data['morning_price'], $data['evening_price']),
+            'half_day_price' => $data['half_day_price'] ?? min($data['morning_price'], $data['evening_price']),
+            'morning_price' => $data['morning_price'] ?? null,
+            'evening_price' => $data['evening_price'] ?? null,
+            'special_prices' => $data['special_prices'] ?? null,
+            'bill_items' => $data['bill_items'] ?? null,
             'full_day_price' => $data['full_day_price'],
-            'commission_rate' => round((float) ($data['commission_rate'] ?? 5), 2),
+            'commission_rate' => round((float) ($data['commission_rate'] ?? 0), 2),
             'booking_prefix' => strtoupper($data['booking_prefix'] ?? 'ICCMS'),
             'status' => $data['status'],
             'is_verified' => $data['status'] === 'active',
@@ -160,6 +171,8 @@ class AdminController extends Controller
             'decorator_phone' => $data['decorator_phone'] ?? null,
             'decorator_name' => $data['decorator_name'] ?? null,
         ]);
+        \App\Support\BillBreakdown::assertFits($centre);
+        $centre->save();
 
         return response()->json(['data' => $centre], 201);
     }
@@ -235,7 +248,7 @@ class AdminController extends Controller
 
     public function settlements(Request $request)
     {
-        $rows = Settlement::withCashFlag()->with('centre:id,name,slug,commission_rate')
+        $rows = Settlement::withCashFlag()->with('centre:id,name,slug,commission_rate', 'creator:id,name,role')
             ->withCount('items')
             ->when($request->query('status'), fn ($q, $status) => $q->where('status', $status))
             ->when($request->query('centre_id'), fn ($q, $centreId) => $q->where('centre_id', $centreId))
@@ -520,7 +533,7 @@ class AdminController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
             'payment_option' => ['nullable', 'in:full,advance'],
             'mark_paid' => ['nullable', 'boolean'],
-            'payment_method' => ['nullable', 'string', 'max:50'],
+            'payment_method' => ['nullable', 'in:Cash,Bank Transfer,bKash'],
             'custom_payment_amount' => ['nullable', 'numeric', 'gt:0'],
             'booking_dates' => ['nullable', 'array', 'min:1', 'max:30'],
             'booking_dates.*.date' => ['required', 'date', 'after_or_equal:today', 'distinct'],
@@ -539,7 +552,8 @@ class AdminController extends Controller
                     $booking,
                     $data['payment_method'] ?? 'Cash',
                     $data['payment_option'] ?? 'full',
-                    isset($data['custom_payment_amount']) ? (float) $data['custom_payment_amount'] : null
+                    isset($data['custom_payment_amount']) ? (float) $data['custom_payment_amount'] : null,
+                    null, \App\Support\OfflinePaymentTrace::fromRequest($request, $data['payment_method'] ?? 'Cash')
                 );
             }
 
@@ -565,6 +579,7 @@ class AdminController extends Controller
     private function reportFilters(Request $request): array
     {
         return $request->validate([
+            'format' => ['nullable', 'in:csv,print'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'centre_name' => ['nullable', 'string', 'max:255'],
@@ -649,7 +664,9 @@ class AdminController extends Controller
             $b->total_amount, $b->paid_amount, $b->status, $b->created_at?->format('Y-m-d'),
         ]);
 
-        return $this->csv('bookings', $headers, $data);
+        return ($filters['format'] ?? null) === 'print'
+            ? response()->json(['headers' => $headers, 'rows' => $data, 'count' => $data->count()])
+            : $this->csv('bookings', $headers, $data);
     }
 
     public function exportPayments(Request $request)
@@ -664,13 +681,15 @@ class AdminController extends Controller
             ->when($filters['area'] ?? null, fn ($q, $area) => $q->whereHas('booking.centre', fn ($centre) => $centre->where('area', 'like', "%{$area}%")))
             ->when($filters['payment_status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->orderByDesc('paid_at')->get();
-        $headers = ['Transaction', 'Booking No', 'Centre', 'Centre Type', 'Method', 'Amount', 'Refunded', 'Status', 'Paid At', 'History source'];
+        $headers = ['Transaction', 'Booking No', 'Centre', 'Centre Type', 'Method', 'Amount', 'Refunded', 'Status', 'Paid At', 'History source', 'External reference', 'Recorded by'];
         $data = $rows->map(fn ($p) => [
             $p->transaction_id, $p->booking?->booking_no, $p->booking?->centre?->name, $p->booking?->centre?->centre_type, $p->payment_method,
-            $p->amount, $p->refunded_amount, $p->status, $p->paid_at?->format('Y-m-d H:i'), $p->source,
+            $p->amount, $p->refunded_amount, $p->status, $p->paid_at?->format('Y-m-d H:i'), $p->source, $p->external_reference, $p->recorded_by_name,
         ]);
 
-        return $this->csv('payments', $headers, $data);
+        return ($filters['format'] ?? null) === 'print'
+            ? response()->json(['headers' => $headers, 'rows' => $data, 'count' => $data->count()])
+            : $this->csv('payments', $headers, $data);
     }
 
     protected function csv(string $name, array $headers, $rows)
@@ -703,6 +722,7 @@ class AdminController extends Controller
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'centre_type' => ['nullable', Rule::in(['community_centre', 'convention_centre', 'banquet_hall', 'other'])],
             'centre_id' => ['nullable', 'integer', 'exists:community_centres,id'],
+            'reference' => ['nullable', 'string', 'max:255'],
             'sort' => ['nullable', Rule::in(['transaction_id', 'booking_no', 'centre', 'method', 'amount', 'vat_amount', 'commission', 'refunded_amount', 'status', 'paid_at'])],
             'dir' => ['nullable', Rule::in(['asc', 'desc'])],
         ]);
@@ -710,6 +730,10 @@ class AdminController extends Controller
         $query = \App\Services\PaymentReceipts::reportQuery()
             ->join('bookings', 'bookings.id', '=', 'payments.booking_id')
             ->join('community_centres', 'community_centres.id', '=', 'bookings.centre_id')
+            ->when($filters['reference'] ?? null, fn ($q, $reference) => $q->where(fn ($match) => $match
+                ->where('payments.external_reference', 'like', '%'.$reference.'%')
+                ->orWhere('payments.transaction_id', 'like', '%'.$reference.'%')
+                ->orWhere('bookings.booking_no', 'like', '%'.$reference.'%')))
             ->when($filters['from'] ?? null, fn ($q, $from) => $q->where('payments.paid_at', '>=', "{$from} 00:00:00"))
             ->when($filters['to'] ?? null, fn ($q, $to) => $q->where('payments.paid_at', '<', \Illuminate\Support\Carbon::parse($to)->addDay()->toDateString()))
             ->when($filters['centre_type'] ?? null, fn ($q, $type) => $q->where('community_centres.centre_type', $type))
@@ -738,6 +762,10 @@ class AdminController extends Controller
                 'centre_type' => $p->booking?->centre?->centre_type,
                 'method' => $p->payment_method,
                 'transaction_id' => $p->transaction_id,
+                'external_reference' => $p->external_reference,
+                'recorded_by_name' => $p->recorded_by_name,
+                'has_proof' => filled($p->proof_name),
+                'funds_held_by' => $p->funds_held_by,
                 'amount' => (float) $p->amount,
                 'vat_amount' => (float) $p->vat_amount,
                 'commission' => (float) $p->commission,

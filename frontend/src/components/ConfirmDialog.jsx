@@ -2,6 +2,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertTriangle, HelpCircle } from "lucide-react";
 import { useConfirmStore } from "../store/confirmStore";
+import LanguageSwitcher from "./LanguageSwitcher";
 
 export default function ConfirmDialog() {
   const { state, close } = useConfirmStore();
@@ -23,6 +24,7 @@ export default function ConfirmDialog() {
             className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl"
             role="alertdialog" aria-modal="true"
           >
+            <div className="mb-3 flex justify-end"><LanguageSwitcher /></div>
             <div className="flex items-start gap-3">
               <span className={`grid h-11 w-11 flex-shrink-0 place-items-center rounded-2xl ${state.danger ? "bg-rose-50 text-rose-600" : "bg-brand-50 text-brand-600"}`}>
                 {state.danger ? <AlertTriangle className="h-6 w-6" /> : <HelpCircle className="h-6 w-6" />}

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Star, MapPin, BadgeCheck, Users, ArrowRight } from "lucide-react";
-import { taka } from "../lib/format";
 import { facilityIcon } from "../lib/facilityIcons";
 
 const FALLBACK = "https://images.unsplash.com/photo-1519167758481-83f550bb49b3?auto=format&fit=crop&w=900&q=70";
@@ -88,7 +87,7 @@ export default function CentreCard({ centre, priority = false }) {
 
       {/* ---- body ---- */}
       <div className="flex flex-1 flex-col px-4 pb-4 pt-3 sm:px-5 sm:pb-5 sm:pt-4">
-        <h3 className="text-lg font-bold leading-tight text-slate-900 transition-colors group-hover:text-brand-700">
+        <h3 data-no-translate className="text-lg font-bold leading-tight text-slate-900 transition-colors group-hover:text-brand-700">
           {centre.name}
         </h3>
         <p className="mt-1 inline-flex items-center gap-1 text-sm text-slate-500">
@@ -112,10 +111,6 @@ export default function CentreCard({ centre, priority = false }) {
           <div>
             <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400">
               <Users className="h-3.5 w-3.5" /> up to {centre.capacity} guests
-            </div>
-            <div className="mt-0.5">
-              <span className="text-xs text-slate-400">from </span>
-              <span className="text-xl font-extrabold tracking-tight text-slate-900">{taka(centre.starting_price)}</span>
             </div>
           </div>
 

@@ -30,8 +30,11 @@ class PublicCentreController extends Controller
             $query->where('capacity', '>=', (int) $guests);
         }
 
-        if ($max = $request->query('max_price')) {
-            $query->where('half_day_price', '<=', (float) $max);
+        $startingPrice = "CASE WHEN COALESCE(morning_price, half_day_price) <= COALESCE(evening_price, half_day_price) AND COALESCE(morning_price, half_day_price) <= full_day_price THEN COALESCE(morning_price, half_day_price) WHEN COALESCE(evening_price, half_day_price) <= full_day_price THEN COALESCE(evening_price, half_day_price) ELSE full_day_price END";
+
+        if ($request->filled('max_price')) {
+            $max = $request->query('max_price');
+            $query->whereRaw("($startingPrice) <= CAST(? AS DECIMAL(12, 2))", [(float) $max]);
         }
 
         if ($request->query('verified') === 'true') {
@@ -40,7 +43,7 @@ class PublicCentreController extends Controller
 
         $sort = $request->query('sort', 'rating');
         match ($sort) {
-            'price_low' => $query->orderBy('half_day_price'),
+            'price_low' => $query->orderByRaw($startingPrice),
             'price_high' => $query->orderByDesc('full_day_price'),
             default => $query->orderByDesc('rating'),
         };
@@ -48,6 +51,14 @@ class PublicCentreController extends Controller
         $centres = $query->paginate(12);
 
         return CentreListResource::collection($centres);
+    }
+
+    public function areas()
+    {
+        $areas = CommunityCentre::where('status', 'active')->orderBy('area')->pluck('area')
+            ->map(fn ($area) => trim((string) $area))->filter(fn ($area) => $area !== '')->unique()->values();
+
+        return response()->json(['data' => $areas])->header('Cache-Control', 'no-store, private');
     }
 
     public function show(CommunityCentre $centre)
@@ -59,17 +70,7 @@ class PublicCentreController extends Controller
 
     public function availability(Request $request, CommunityCentre $centre)
     {
-        $slots = $centre->availabilitySlots()
-            ->where('centre_floor_id', $request->query('floor_id') ?: null)
-            ->when($request->query('from'), fn ($q, $from) => $q->whereDate('date', '>=', $from))
-            ->when($request->query('to'), fn ($q, $to) => $q->whereDate('date', '<=', $to))
-            ->get()
-            ->map(fn ($s) => [
-                'date' => $s->date->format('Y-m-d'),
-                'session_type' => $s->session_type,
-                'status' => $s->status,
-            ])
-            ->keyBy(fn ($slot) => $slot['date'].'|'.$slot['session_type']);
+        $slots = $this->slots($centre, $request->query('floor_id') ?: null, $request->query('from'), $request->query('to'));
 
         foreach ($this->bookedDates($centre, $request->query('floor_id') ?: null, $request->query('from'), $request->query('to')) as $slot) {
             $slots[$slot['date'].'|'.$slot['session_type']] = $slot;
@@ -87,16 +88,7 @@ class PublicCentreController extends Controller
         $from = $request->query('from', now()->format('Y-m-d'));
         $to = $request->query('to', now()->addDays(60)->format('Y-m-d'));
 
-        $slots = $centre->availabilitySlots()
-            ->where('centre_floor_id', $request->query('floor_id') ?: null)
-            ->whereBetween('date', [$from, $to])
-            ->get()
-            ->map(fn ($s) => [
-                'date' => $s->date->format('Y-m-d'),
-                'session_type' => $s->session_type,
-                'status' => $s->status,
-            ])
-            ->keyBy(fn ($slot) => $slot['date'].'|'.$slot['session_type']);
+        $slots = $this->slots($centre, $request->query('floor_id') ?: null, $from, $to);
 
         foreach ($this->bookedDates($centre, $request->query('floor_id') ?: null, $from, $to) as $slot) {
             $slots[$slot['date'].'|'.$slot['session_type']] = $slot;
@@ -128,19 +120,44 @@ class PublicCentreController extends Controller
 
     private function bookedDates(CommunityCentre $centre, ?string $floorId, ?string $from, ?string $to)
     {
-        return DB::table('booking_dates')
+        $dates = $this->forUnit(DB::table('booking_dates')
             ->join('bookings', 'bookings.id', '=', 'booking_dates.booking_id')
             ->where('bookings.centre_id', $centre->id)
-            ->where('bookings.centre_floor_id', $floorId)
-            ->whereNotIn('bookings.status', ['cancelled', 'refunded'])
+            ->whereNotIn('bookings.status', ['cancelled', 'refunded']), $floorId, 'bookings.centre_floor_id')
             ->when($from, fn ($query) => $query->whereDate('booking_dates.date', '>=', $from))
             ->when($to, fn ($query) => $query->whereDate('booking_dates.date', '<=', $to))
-            ->get(['booking_dates.date', 'booking_dates.session_type'])
+            ->get(['booking_dates.date', 'booking_dates.session_type']);
+
+        $legacy = $this->forUnit(DB::table('bookings')->where('centre_id', $centre->id)
+            ->whereNotIn('status', ['cancelled', 'refunded'])
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('booking_dates')->whereColumn('booking_dates.booking_id', 'bookings.id')), $floorId, 'centre_floor_id')
+            ->when($from, fn ($query) => $query->whereDate('event_date', '>=', $from))
+            ->when($to, fn ($query) => $query->whereDate('event_date', '<=', $to))
+            ->get(['event_date as date', 'session_type']);
+
+        return $dates->concat($legacy)
             ->map(fn ($row) => [
                 'date' => $row->date,
                 'session_type' => $row->session_type,
                 'status' => 'booked',
             ]);
+    }
+
+    private function forUnit($query, ?string $floorId, string $column)
+    {
+        // A whole-venue record overlaps every floor; no floor means the whole venue.
+        return $query->when($floorId !== null, fn ($query) => $query->where(fn ($unit) => $unit
+            ->where($column, $floorId)->orWhereNull($column)));
+    }
+
+    private function slots(CommunityCentre $centre, ?string $floorId, ?string $from, ?string $to)
+    {
+        return $this->forUnit($centre->availabilitySlots(), $floorId, 'centre_floor_id')
+            ->when($from, fn ($query) => $query->whereDate('date', '>=', $from))
+            ->when($to, fn ($query) => $query->whereDate('date', '<=', $to))
+            ->get()->map(fn ($slot) => ['date' => $slot->date->format('Y-m-d'), 'session_type' => $slot->session_type, 'status' => $slot->status])
+            ->groupBy(fn ($slot) => $slot['date'].'|'.$slot['session_type'])
+            ->map(fn ($rows) => $rows->firstWhere('status', 'booked') ?? $rows->firstWhere('status', 'blocked') ?? $rows->first());
     }
 
     public function foodMenus(CommunityCentre $centre)
